@@ -1,0 +1,2042 @@
+{
+    "document": "entertainer.png",
+    "pages": [
+        {
+            "page_number": 1,
+            "viewport_width": 1134,
+            "viewport_height": 826,
+            "measures": [
+                {
+                    "measure_index": 1,
+                    "system_index": 1,
+                    "logical_data": {
+                        "measure_number": "1",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "D6",
+                            "D5",
+                            "E6",
+                            "E5",
+                            "C6"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E6",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A5",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A4",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A4",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B4",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 111,
+                        "y": 61,
+                        "width": 251,
+                        "height": 183
+                    }
+                },
+                {
+                    "measure_index": 2,
+                    "system_index": 1,
+                    "logical_data": {
+                        "measure_number": "2",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "D5",
+                            "D4",
+                            "E5",
+                            "E4",
+                            "C5"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D4",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A4",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B4",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 362,
+                        "y": 61,
+                        "width": 180,
+                        "height": 183
+                    }
+                },
+                {
+                    "measure_index": 3,
+                    "system_index": 1,
+                    "logical_data": {
+                        "measure_number": "3",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "D4",
+                            "D3",
+                            "E4",
+                            "E3",
+                            "C4"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "D4",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A2",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B2",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A2",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Ab3",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Ab2",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 542,
+                        "y": 61,
+                        "width": 203,
+                        "height": 183
+                    }
+                },
+                {
+                    "measure_index": 4,
+                    "system_index": 1,
+                    "logical_data": {
+                        "measure_number": "4",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "G3",
+                            "G2",
+                            "G5",
+                            "G4",
+                            "D5"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "rest",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G4",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B4",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G1",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#4",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 745,
+                        "y": 61,
+                        "width": 167,
+                        "height": 183
+                    }
+                },
+                {
+                    "measure_index": 5,
+                    "system_index": 1,
+                    "logical_data": {
+                        "measure_number": "5",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "E4",
+                            "C3",
+                            "C5",
+                            "G3",
+                            "E3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Bb3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 1.5,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 912,
+                        "y": 61,
+                        "width": 197,
+                        "height": 183
+                    }
+                },
+                {
+                    "measure_index": 6,
+                    "system_index": 2,
+                    "logical_data": {
+                        "measure_number": "6",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "F3",
+                            "F2",
+                            "C4",
+                            "A3",
+                            "E3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "F3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F#5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#6",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 34,
+                        "y": 339,
+                        "width": 223,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 7,
+                    "system_index": 2,
+                    "logical_data": {
+                        "measure_number": "7",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "G5",
+                            "E6",
+                            "E5",
+                            "G2",
+                            "E5"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E6",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E6",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B4",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 257,
+                        "y": 339,
+                        "width": 175,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 8,
+                    "system_index": 2,
+                    "logical_data": {
+                        "measure_number": "8",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "E5",
+                            "C6",
+                            "C5",
+                            "C3",
+                            "G3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#4",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 432,
+                        "y": 339,
+                        "width": 156,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 9,
+                    "system_index": 2,
+                    "logical_data": {
+                        "measure_number": "9",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "E4",
+                            "C3",
+                            "C5",
+                            "G3",
+                            "E3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Bb3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 1.75,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 588,
+                        "y": 339,
+                        "width": 175,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 10,
+                    "system_index": 2,
+                    "logical_data": {
+                        "measure_number": "10",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "C5",
+                            "F3",
+                            "F2",
+                            "C4",
+                            "A3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Eb3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Eb2",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G4",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 763,
+                        "y": 339,
+                        "width": 149,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 11,
+                    "system_index": 2,
+                    "logical_data": {
+                        "measure_number": "11",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "F#5",
+                            "F#4",
+                            "C5",
+                            "D3",
+                            "D2"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "F#5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F#4",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A4",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F#3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E6",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F#3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A4",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 912,
+                        "y": 339,
+                        "width": 197,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 12,
+                    "system_index": 3,
+                    "logical_data": {
+                        "measure_number": "12",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "F5",
+                            "D6",
+                            "D5",
+                            "G3",
+                            "B3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B2",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#4",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 34,
+                        "y": 603,
+                        "width": 239,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 13,
+                    "system_index": 3,
+                    "logical_data": {
+                        "measure_number": "13",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "E4",
+                            "C3",
+                            "C5",
+                            "G3",
+                            "E3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "Bb3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 1.5,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 273,
+                        "y": 603,
+                        "width": 213,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 14,
+                    "system_index": 3,
+                    "logical_data": {
+                        "measure_number": "14",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "F3",
+                            "F2",
+                            "C4",
+                            "A3",
+                            "E3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "F3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "A3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F#5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#6",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D#5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 486,
+                        "y": 603,
+                        "width": 216,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 15,
+                    "system_index": 3,
+                    "logical_data": {
+                        "measure_number": "15",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "G5",
+                            "E6",
+                            "E5",
+                            "G2",
+                            "E5"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E6",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E6",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G2",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B5",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B4",
+                                "time_quarters": 1.25,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "F3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "B3",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 702,
+                        "y": 603,
+                        "width": 216,
+                        "height": 184
+                    }
+                },
+                {
+                    "measure_index": 16,
+                    "system_index": 3,
+                    "logical_data": {
+                        "measure_number": "16",
+                        "measure_duration_quarters": 2.0,
+                        "notes_preview": [
+                            "E5",
+                            "C6",
+                            "C5",
+                            "C3",
+                            "G3"
+                        ],
+                        "notes_detail": [
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 1.0,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C3",
+                                "time_quarters": 0.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E3",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 0.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "G3",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "E4",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C4",
+                                "time_quarters": 1.0,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "rest",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.5,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C6",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "C5",
+                                "time_quarters": 1.5,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D6",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            },
+                            {
+                                "pitch": "D5",
+                                "time_quarters": 1.75,
+                                "dur_quarters": 0.25,
+                                "tie_stop": false
+                            }
+                        ]
+                    },
+                    "bounding_box": {
+                        "x": 918,
+                        "y": 603,
+                        "width": 191,
+                        "height": 184
+                    }
+                }
+            ]
+        }
+    ]
+}

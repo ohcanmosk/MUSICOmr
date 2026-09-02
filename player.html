@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Reproductor OMR</title>
+    <style>
+        html, body { margin: 0; padding: 0; background: #1e1e1e; color: #fff;
+            font-family: 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { padding: 12px; }
+        h1 { text-align: center; color: #FF9800; font-size: 1.1em; margin: 6px 0 12px; }
+
+        #toolbar {
+            background: #242424; padding: 12px; border-radius: 8px;
+            display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+            border-left: 4px solid #FF9800; margin-bottom: 12px;
+        }
+        button {
+            background: #FF9800; color: #1a1a1a; border: none; padding: 10px 14px;
+            border-radius: 6px; font-weight: bold; font-size: 0.9em; cursor: pointer;
+        }
+        button:disabled { opacity: .5; }
+        button#btn-stop { background: #f44336; color: #fff; }
+        .tempo { margin-left: auto; display: flex; align-items: center; gap: 8px; font-weight: bold; }
+        input[type=range] { accent-color: #FF9800; }
+
+        #dashboard { display: flex; gap: 20px; padding: 8px 4px 14px; flex-wrap: wrap; }
+        .lbl { color: #888; font-size: .72em; text-transform: uppercase; }
+        .val { font-size: 1em; font-weight: bold; }
+        .hint { color: #aaa; font-size: .72em; font-style: italic; }
+
+        /* Modo con imagen */
+        #score-wrapper { position: relative; margin: 0 auto; max-width: 1200px;
+            background: #fff; box-shadow: 0 8px 18px rgba(0,0,0,.5); }
+        .measure-box { position: absolute; border: 2px solid transparent; cursor: pointer;
+            box-sizing: border-box; transition: background-color .1s, border-color .1s; }
+        .measure-box:hover { background: rgba(255,152,0,.2); border-color: rgba(255,152,0,.6); }
+        .measure-box.in-range { background: rgba(33,150,243,.25); border-color: rgba(33,150,243,.8); z-index: 5; }
+        .measure-box.active-play { background: rgba(255,193,7,.45); border-color: #ffc107; z-index: 10; }
+
+        /* Modo sin imagen: grilla de compases */
+        #grid { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+        .m-cell { min-width: 46px; text-align: center; padding: 12px 6px; border-radius: 6px;
+            background: #2d2d2d; border: 2px solid #3d3d3d; cursor: pointer; font-weight: bold; }
+        .m-cell:hover { border-color: rgba(255,152,0,.6); }
+        .m-cell.in-range { background: rgba(33,150,243,.25); border-color: rgba(33,150,243,.8); }
+        .m-cell.active-play { background: rgba(255,193,7,.45); border-color: #ffc107; }
+        #fallback-note { color:#aaa; font-size:.8em; font-style:italic; margin: 6px 0 12px; }
+    </style>
+</head>
+<body>
+    <h1>Reproductor de Partitura</h1>
+
+    <div id="toolbar">
+        <button id="btn-loop" disabled>⏳ Cargando piano...</button>
+        <button id="btn-stop">⏹️ Parar</button>
+        <div class="tempo">
+            <label for="bpm">BPM</label>
+            <input type="range" id="bpm" min="40" max="240" value="100">
+            <span id="bpm-val">100</span>
+        </div>
+    </div>
+
+    <div id="dashboard">
+        <div>
+            <div class="lbl">Rango</div>
+            <div class="val" id="ui-range">--</div>
+            <div class="hint">Tocá un compás · mantené para extender el rango</div>
+        </div>
+        <div>
+            <div class="lbl">Notas (inicio)</div>
+            <div class="val" id="ui-notes">--</div>
+        </div>
+    </div>
+
+    <div id="fallback-note" style="display:none;">
+        (Sin coordenadas de la imagen todavía: se muestran los compases como celdas.)
+    </div>
+    <div id="score-wrapper" style="display:none;"></div>
+    <div id="grid" style="display:none;"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script src="player_data.js"></script>
+    <script>
+    // ------------------------------------------------------------------
+    // Datos: se inyectan como window.SCORE_DATA (player_data.js). Si no,
+    // se intenta fetch (para probar en escritorio).
+    // ------------------------------------------------------------------
+    let startIdx = null, endIdx = null, allMeasures = [];
+
+    async function loadData() {
+        if (window.SCORE_DATA) return window.SCORE_DATA;
+        const r = await fetch('unified_player_data.json?v=' + Date.now());
+        return await r.json();
+    }
+
+    function hasBoxes(scoreData) {
+        return scoreData.pages.some(p => p.measures.some(m => m.bounding_box));
+    }
+
+    // ---------- Modo CON imagen ----------
+    function renderImageMode(scoreData) {
+        document.getElementById('score-wrapper').style.display = 'block';
+        const wrapper = document.getElementById('score-wrapper');
+        wrapper.innerHTML = '';
+        scoreData.pages.forEach(pageData => {
+            const container = document.createElement('div');
+            container.style.position = 'relative';
+            const img = document.createElement('img');
+            img.style.width = '100%'; img.style.display = 'block';
+            img.onload = () => {
+                const vpW = pageData.viewport_width || img.naturalWidth;
+                const vpH = pageData.viewport_height || img.naturalHeight;
+                pageData.measures.forEach(measure => {
+                    if (!measure.bounding_box) return;
+                    const b = measure.bounding_box;
+                    const d = document.createElement('div');
+                    d.className = 'measure-box';
+                    d.style.left = (b.x / vpW * 100) + '%';
+                    d.style.top = (b.y / vpH * 100) + '%';
+                    d.style.width = (b.width / vpW * 100) + '%';
+                    d.style.height = (b.height / vpH * 100) + '%';
+                    d.title = 'Compás ' + measure.measure_index;
+                    allMeasures.push({ index: measure.measure_index, data: measure.logical_data, el: d });
+                    d.addEventListener('click', e => handleClick(measure.measure_index, e.shiftKey));
+                    container.appendChild(d);
+                });
+            };
+            img.onerror = () => { document.getElementById('ui-notes').innerText = '❌ Falta la imagen'; };
+            img.src = scoreData.image || 'score.png';
+            container.appendChild(img);
+            wrapper.appendChild(container);
+        });
+    }
+
+    // ---------- Modo SIN imagen ----------
+    function renderGridMode(scoreData) {
+        document.getElementById('fallback-note').style.display = 'block';
+        const grid = document.getElementById('grid');
+        grid.style.display = 'flex';
+        scoreData.pages.forEach(pageData => {
+            pageData.measures.forEach(measure => {
+                const c = document.createElement('div');
+                c.className = 'm-cell';
+                c.innerText = measure.measure_index;
+                allMeasures.push({ index: measure.measure_index, data: measure.logical_data, el: c });
+                let pressTimer = null;
+                c.addEventListener('click', () => handleClick(measure.measure_index, false));
+                grid.appendChild(c);
+            });
+        });
+    }
+
+    function handleClick(idx, shift) {
+        if (shift && startIdx !== null) {
+            endIdx = idx;
+            if (startIdx > endIdx) { const t = startIdx; startIdx = endIdx; endIdx = t; }
+        } else { startIdx = idx; endIdx = idx; }
+        updateVisuals();
+    }
+
+    function updateVisuals() {
+        allMeasures.forEach(m => m.el.classList.remove('in-range', 'active-play'));
+        if (startIdx === null) return;
+        allMeasures.forEach(m => {
+            if (m.index >= startIdx && m.index <= endIdx) m.el.classList.add('in-range');
+        });
+        document.getElementById('ui-range').innerText =
+            startIdx === endIdx ? ('M' + startIdx) : ('M' + startIdx + ' - M' + endIdx);
+        const sd = allMeasures.find(m => m.index === startIdx)?.data;
+        const notes = sd?.notes_preview || [];
+        document.getElementById('ui-notes').innerText = notes.length ? notes.join(' - ') : 'Silencio';
+    }
+
+    // ------------------------------------------------------------------
+    // Audio (Tone.js) — misma lógica depurada del reproductor.
+    // ------------------------------------------------------------------
+    const bpmSlider = document.getElementById('bpm');
+    const bpmVal = document.getElementById('bpm-val');
+    const btnLoop = document.getElementById('btn-loop');
+
+    const synth = new Tone.Sampler({
+        urls: {
+            "A0":"A0.mp3","C1":"C1.mp3","D#1":"Ds1.mp3","F#1":"Fs1.mp3","A1":"A1.mp3",
+            "C2":"C2.mp3","D#2":"Ds2.mp3","F#2":"Fs2.mp3","A2":"A2.mp3",
+            "C3":"C3.mp3","D#3":"Ds3.mp3","F#3":"Fs3.mp3","A3":"A3.mp3",
+            "C4":"C4.mp3","D#4":"Ds4.mp3","F#4":"Fs4.mp3","A4":"A4.mp3",
+            "C5":"C5.mp3","D#5":"Ds5.mp3","F#5":"Fs5.mp3","A5":"A5.mp3",
+            "C6":"C6.mp3","D#6":"Ds6.mp3","F#6":"Fs6.mp3","A6":"A6.mp3",
+            "C7":"C7.mp3","D#7":"Ds7.mp3","F#7":"Fs7.mp3","A7":"A7.mp3","C8":"C8.mp3"
+        },
+        release: 1,
+        baseUrl: "https://tonejs.github.io/audio/salamander/"
+    }).toDestination();
+    synth.maxPolyphony = 64;
+
+    Tone.loaded().then(() => { btnLoop.innerText = "▶️ Reproducir"; btnLoop.disabled = false; });
+
+    bpmSlider.addEventListener('input', e => {
+        bpmVal.innerText = e.target.value;
+        Tone.Transport.bpm.value = +e.target.value;
+    });
+
+    btnLoop.addEventListener('click', async () => {
+        if (startIdx === null) { alert('Tocá un compás primero.'); return; }
+        await Tone.start();
+        Tone.Transport.stop();
+        Tone.Transport.cancel();
+
+        const selected = allMeasures.filter(m => m.index >= startIdx && m.index <= endIdx);
+        const bpm = Tone.Transport.bpm.value;
+        const secPerQuarter = 60 / bpm;
+        let timeOffset = 0;
+
+        selected.forEach(measure => {
+            const nd = measure.data.notes_detail || [];
+            Tone.Transport.schedule((time) => {
+                Tone.Draw.schedule(() => {
+                    allMeasures.forEach(m => m.el.classList.remove('active-play'));
+                    measure.el.classList.add('active-play');
+                }, time);
+            }, timeOffset);
+
+            const timeDurMap = {};
+            nd.forEach(n => {
+                if (n.pitch !== "rest" && !n.tie_stop) {
+                    const start = n.time_quarters * secPerQuarter;
+                    const dur = n.dur_quarters * secPerQuarter;
+                    const key = start.toFixed(4);
+                    if (!timeDurMap[key]) timeDurMap[key] = { start, pitches: [], durs: [] };
+                    timeDurMap[key].pitches.push(n.pitch);
+                    timeDurMap[key].durs.push(dur);
+                }
+            });
+
+            for (const key in timeDurMap) {
+                const g = timeDurMap[key];
+                Tone.Transport.schedule((time) => {
+                    for (let k = 0; k < g.pitches.length; k++)
+                        synth.triggerAttackRelease(g.pitches[k], g.durs[k], time);
+                }, timeOffset + g.start);
+            }
+
+            let mdur = measure.data.measure_duration_quarters;
+            if (!mdur || mdur <= 0) {
+                mdur = 0;
+                nd.forEach(n => { const e = n.time_quarters + n.dur_quarters; if (e > mdur) mdur = e; });
+                if (mdur <= 0) mdur = 2;
+            }
+            timeOffset += mdur * secPerQuarter;
+        });
+
+        Tone.Transport.start();
+    });
+
+    document.getElementById('btn-stop').addEventListener('click', () => {
+        Tone.Transport.stop();
+        allMeasures.forEach(m => m.el.classList.remove('active-play'));
+    });
+
+    // Init
+    loadData().then(scoreData => {
+        // BPM inicial desde el metrónomo del MusicXML si viniera; si no, 100.
+        if (hasBoxes(scoreData)) renderImageMode(scoreData);
+        else renderGridMode(scoreData);
+    }).catch(err => {
+        document.getElementById('ui-notes').innerText = '❌ Error cargando datos';
+        console.error(err);
+    });
+    </script>
+</body>
+</html>

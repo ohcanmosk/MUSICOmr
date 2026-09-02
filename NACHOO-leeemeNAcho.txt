@@ -1,0 +1,4 @@
+Abri el archivo PS1 para abrir el doccker y el openHands. luego un explorador web y anda a : 
+http://localhost:3000
+
+esta usando el modelo de "qwen2.5-coder:14b"

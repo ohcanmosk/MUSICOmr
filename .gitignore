@@ -13,6 +13,7 @@ build/
 /private/
 /.ruff_cache/
 /.pytest_cache/
+.ai_docs/
 
 #tflite model folders
 /segnet_155/

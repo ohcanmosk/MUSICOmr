@@ -1,0 +1,107 @@
+{
+    "archivo": "entertainer_reference.musicxml",
+    "compases": [
+        {
+            "part_id": "P1",
+            "compas": "1",
+            "cantidad_notas": 14,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "2",
+            "cantidad_notas": 14,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "3",
+            "cantidad_notas": 16,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "4",
+            "cantidad_notas": 13,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "5",
+            "cantidad_notas": 15,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "6",
+            "cantidad_notas": 19,
+            "coordenadas": {
+                "x": "N/A",
+                "y": "N/A"
+            }
+        },
+        {
+            "part_id": "P1",
+            "compas": "7",
+            "cantidad_notas": 29,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "8",
+            "cantidad_notas": 17,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "9",
+            "cantidad_notas": 15,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "10",
+            "cantidad_notas": 16,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "11",
+            "cantidad_notas": 27,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "12",
+            "cantidad_notas": 16,
+            "coordenadas": {
+                "x": "N/A",
+                "y": "N/A"
+            }
+        },
+        {
+            "part_id": "P1",
+            "compas": "13",
+            "cantidad_notas": 15,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "14",
+            "cantidad_notas": 19,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "15",
+            "cantidad_notas": 29,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        },
+        {
+            "part_id": "P1",
+            "compas": "16",
+            "cantidad_notas": 18,
+            "coordenadas": "No hay datos de layout en este comp\u00e1s"
+        }
+    ]
+}
