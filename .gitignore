@@ -22,6 +22,7 @@ build/
 /FB/
 /PartiturasyDocs/
 
+
 # salidas generadas por corridas de desarrollo
 /output_datos.json
 /spatial_measures.json
