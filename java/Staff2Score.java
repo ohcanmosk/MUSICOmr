@@ -1,4 +1,4 @@
-package com.aicelen.andromr;
+package com.musicomr.app;
 
 import java.nio.FloatBuffer;
 import java.util.HashMap;
@@ -7,7 +7,7 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.OrtSession.SessionOptions;
-import com.aicelen.andromr.LiteRTModel;
+import com.musicomr.app.LiteRTModel;
 
 public class Staff2Score {
     private OrtEnvironment env;
@@ -17,6 +17,110 @@ public class Staff2Score {
     private static final int CACHE_HEADS = 8;
     private static final int CACHE_DIM = 64;
     private static final int MAX_SEQ_LEN = 608;
+
+    // Margen de confianza del token de ritmo en cada paso de la ultima
+    // decodificacion (ver marginOf). Lo lee Python para saber DONDE conviene
+    // reintentar cuando sospecha que la decodificacion se desvio.
+    private float[] rhythm_margins = new float[MAX_SEQ_LEN];
+
+    // Paso en el que hay que forzar el SEGUNDO token de ritmo mas probable en
+    // vez del primero, o -1 para decodificar normal. Es la unica forma de
+    // explorar otra rama: el decoder es greedy y determinista, asi que
+    // reintentar tal cual devuelve exactamente el mismo resultado.
+    private int second_best_at = -1;
+
+    public float[] getRhythmMargins() {
+        return this.rhythm_margins;
+    }
+
+    public void setSecondBestAt(int step) {
+        this.second_best_at = step;
+    }
+
+    /**
+     * Indice del valor mas alto del tensor de salida.
+     *
+     * Acepta las dos formas posibles: logits float (modelo actual, que expone
+     * la distribucion completa) o el token ya elegido como long (modelo viejo,
+     * que traia el argmax horneado en el grafo).
+     */
+    private static long argmaxOf(OnnxTensor tensor) throws OrtException {
+        Object valor = tensor.getValue();
+        float[] logits = flattenLogits(valor);
+        if (logits == null) {
+            return ((long[]) valor)[0];
+        }
+        int mejor = 0;
+        for (int i = 1; i < logits.length; i++) {
+            if (logits[i] > logits[mejor]) {
+                mejor = i;
+            }
+        }
+        return (long) mejor;
+    }
+
+    /**
+     * Indice del SEGUNDO valor mas alto. Si el modelo no expone logits no hay
+     * segunda opcion posible y se devuelve la primera (equivale a no reintentar).
+     */
+    private static long secondBestOf(OnnxTensor tensor) throws OrtException {
+        float[] logits = flattenLogits(tensor.getValue());
+        if (logits == null || logits.length < 2) {
+            return argmaxOf(tensor);
+        }
+        int mejor = 0;
+        int segundo = -1;
+        for (int i = 1; i < logits.length; i++) {
+            if (logits[i] > logits[mejor]) {
+                segundo = mejor;
+                mejor = i;
+            } else if (segundo < 0 || logits[i] > logits[segundo]) {
+                segundo = i;
+            }
+        }
+        return (long) (segundo < 0 ? mejor : segundo);
+    }
+
+    /**
+     * Diferencia entre el logit elegido y el del segundo candidato. Cuanto mas
+     * chica, menos seguro estuvo el modelo en ese paso. Devuelve
+     * Float.POSITIVE_INFINITY si el modelo no expone logits (no se puede saber).
+     */
+    private static float marginOf(OnnxTensor tensor) throws OrtException {
+        float[] logits = flattenLogits(tensor.getValue());
+        if (logits == null || logits.length < 2) {
+            return Float.POSITIVE_INFINITY;
+        }
+        float mejor = Float.NEGATIVE_INFINITY;
+        float segundo = Float.NEGATIVE_INFINITY;
+        for (float v : logits) {
+            if (v > mejor) {
+                segundo = mejor;
+                mejor = v;
+            } else if (v > segundo) {
+                segundo = v;
+            }
+        }
+        return mejor - segundo;
+    }
+
+    /**
+     * Aplana la salida del grafo a un float[] de logits, o null si el tensor
+     * no trae logits (formato viejo con el argmax adentro).
+     * La forma esperada es [1, 1, vocab].
+     */
+    private static float[] flattenLogits(Object valor) {
+        if (valor instanceof float[][][]) {
+            return ((float[][][]) valor)[0][0];
+        }
+        if (valor instanceof float[][]) {
+            return ((float[][]) valor)[0];
+        }
+        if (valor instanceof float[]) {
+            return (float[]) valor;
+        }
+        return null;
+    }
 
     public void load(String path_encoder, String path_decoder, String threads) throws Exception{
         // Load Encoder
@@ -75,6 +179,8 @@ public class Staff2Score {
         
         // Create array to save symbol results
         long[][] token_output = new long[6][MAX_SEQ_LEN];
+        // Confianza del token de ritmo en cada paso (ver marginOf).
+        this.rhythm_margins = new float[MAX_SEQ_LEN];
         OrtSession.Result previousResult = null;
 
         // Inference Loop
@@ -125,13 +231,29 @@ public class Staff2Score {
             OnnxTensor positionsp = (OnnxTensor) result.get("out_positions").get();
             OnnxTensor slursp = (OnnxTensor) result.get("out_slurs").get();
 
-            // Convert OnnxTesnor to long Values
-            out_rhythm = ((long[]) rhythmsp.getValue())[0];
-            out_lift = ((long[]) liftsp.getValue())[0];
-            out_pitch = ((long[]) pitchsp.getValue())[0];
-            out_articulations = ((long[]) articulationsp.getValue())[0];
-            out_pos = ((long[]) positionsp.getValue())[0];
-            out_slur = ((long[]) slursp.getValue())[0];
+            // El decoder devuelve los LOGITS crudos (float, [1, 1, vocab]) y el
+            // argmax se hace aca. Antes el grafo traia el argmax adentro y
+            // devolvia directamente el token (long[]), pero asi se perdia el
+            // resto de la distribucion: sin ella no se puede saber que otras
+            // opciones barajo el modelo, y por lo tanto no hay forma de
+            // reintentar por la segunda mejor opcion cuando la decodificacion
+            // se desvia (el decoder es greedy y realimenta cada token, asi que
+            // un solo paso en falso arruina todo lo que sigue).
+            //
+            // Se sigue soportando el formato viejo (long[]) para no romper si
+            // quedo un modelo anterior en el dispositivo.
+            out_rhythm = (step == this.second_best_at)
+                    ? secondBestOf(rhythmsp)
+                    : argmaxOf(rhythmsp);
+            out_lift = argmaxOf(liftsp);
+            out_pitch = argmaxOf(pitchsp);
+            out_articulations = argmaxOf(articulationsp);
+            out_pos = argmaxOf(positionsp);
+            out_slur = argmaxOf(slursp);
+
+            // Margen de confianza de ESTE paso: cuanto le saco el token elegido
+            // al segundo. Sirve para ubicar donde dudo mas el modelo.
+            rhythm_margins[step] = marginOf(rhythmsp);
 
             // Add result to result arrays
             // We use +1 because of the model outputs 0, it would not be possible to find 

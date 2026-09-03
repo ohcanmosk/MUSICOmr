@@ -15,7 +15,7 @@ from homr.type_definitions import NDArray
 if platform == "android":
     from jnius import autoclass  # type: ignore
 
-    LiteRTModel = autoclass("com.aicelen.andromr.LiteRTModel")
+    LiteRTModel = autoclass("com.musicomr.app.LiteRTModel")
     ByteBuffer = autoclass("java.nio.ByteBuffer")
     ByteOrder = autoclass("java.nio.ByteOrder")
 else:

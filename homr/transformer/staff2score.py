@@ -26,14 +26,27 @@ class Staff2Score:
                 "Failed to find tokenizer config" + self.config.filepaths.rhythmtokenizer
             )  # noqa: E501
 
-    def predict(self, image: NDArray) -> list[EncodedSymbol]:
+    def supports_second_best(self) -> bool:
+        """Si el backend puede reintentar por la segunda mejor opcion."""
+        return bool(getattr(self.model, "supports_second_best", lambda: False)())
+
+    @property
+    def last_margins(self) -> list[float]:
+        """Confianza por paso de la ultima inferencia (ver ScoreDecoder.generate)."""
+        return list(getattr(self.model, "last_margins", []))
+
+    def predict(self, image: NDArray, second_best_at: int | None = None) -> list[EncodedSymbol]:
         """
         Inference an image (NDArray) using Tromr.
+
+        `second_best_at` fuerza, en ese paso de la decodificacion, el segundo
+        token de ritmo mas probable en vez del primero (ver
+        ScoreDecoder.generate). Solo tiene efecto si supports_second_best().
         """
         x = _transform(image=image)
 
         t0 = perf_counter()
-        out = self.model.run(x)
+        out = self.model.run(x, second_best_at=second_best_at)
         eprint(f"Inference Time Tromr: {perf_counter() - t0}")
 
         return out

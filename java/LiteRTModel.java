@@ -1,4 +1,4 @@
-package com.aicelen.andromr;
+package com.musicomr.app;
 
 import java.nio.FloatBuffer;
 import java.util.List;

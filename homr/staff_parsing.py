@@ -1,4 +1,6 @@
 import math
+import os
+from datetime import datetime
 
 import cv2
 import numpy as np
@@ -15,7 +17,26 @@ from homr.transformer.configs import Config, default_config
 from homr.transformer.vocabulary import EncodedSymbol, remove_duplicated_symbols
 from homr.type_definitions import NDArray
 
-from globals import appdata
+from globals import APP_STORAGE, appdata
+
+
+def _diag_log(msg: str) -> None:
+    """
+    Mismo archivo/formato que MUSICOmr._diag_log (main.py) y homr.main._diag_log:
+    un rastro en disco, escrito y flusheado en el momento. Se necesita ademas
+    de eprint() porque eprint solo escribe a stderr, que en Android no queda
+    accesible en el zip de diagnostico -- sin esto no hay forma de saber, a
+    partir de un export real, si el reintento con segunda mejor opcion
+    realmente se disparo o que resultado dio.
+    """
+    try:
+        path = os.path.join(APP_STORAGE, "diagnostics_debug.log")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now().isoformat()} {msg}\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:  # noqa: S110 - el log de diagnostico nunca debe romper un escaneo
+        pass
 
 
 def _have_all_the_same_number_of_staffs(staffs: list[MultiStaff]) -> bool:
@@ -157,11 +178,20 @@ def _calculate_region(staff: Staff, regions: StaffRegions) -> NDArray:
 
 
 def prepare_staff_image(
-    debug: Debug, index: int, staff: Staff, staff_image: NDArray, regions: StaffRegions
+    debug: Debug,
+    index: int,
+    staff: Staff,
+    staff_image: NDArray,
+    regions: StaffRegions,
+    *,
+    margin_top: int = 0,
+    margin_bottom: int = 0,
 ) -> tuple[NDArray, Staff]:
     region = _calculate_region(staff, regions)
     image_dimensions = get_tr_omr_canvas_size(
-        (int(region[3] - region[1]), int(region[2] - region[0]))
+        (int(region[3] - region[1]), int(region[2] - region[0])),
+        margin_top=margin_top,
+        margin_bottom=margin_bottom,
     )
     scaling_factor = image_dimensions[1] / (region[3] - region[1])
     staff_image = cv2.resize(
@@ -183,7 +213,9 @@ def prepare_staff_image(
     eprint("Dewarping staff", index, "done")
 
     staff_image = remove_black_contours_at_edges_of_image(staff_image, staff.average_unit_size)
-    staff_image = center_image_on_canvas(staff_image, image_dimensions)
+    staff_image = center_image_on_canvas(
+        staff_image, image_dimensions, margin_top=margin_top, margin_bottom=margin_bottom
+    )
     debug.write_image_with_fixed_suffix(f"_staff-{index}_input.jpg", staff_image)
     if debug.debug:
         transformed_staff = _dewarp_staff(staff, dewarp, top_left, scaling_factor)
@@ -226,14 +258,284 @@ def _dewarp_staff(
     return staff.transform_coordinates(transform_coordinates)
 
 
+# --- Chequeo de consistencia + reintento del transformer ---
+#
+# El transformer no decodifica compas por compas: parse_staffs() le da UNA imagen
+# por PENTAGRAMA (linea completa, con todos sus compases) y decodifica esa imagen
+# de punta a punta con un decoder GREEDY (ver decoder_inference.py: "Greedy
+# decoding: pick the highest logit directly", sin beam search). Cada token
+# predicho se realimenta como entrada del paso siguiente, asi que si en algun
+# punto se equivoca, ese error queda "adentro" del contexto para el resto de esa
+# MISMA imagen (exposure bias): dos compases visualmente identicos pueden salir
+# con una transcripcion ritmica totalmente distinta simplemente porque viven en
+# pentagramas (imagenes) distintos, y uno arrastro un desvio temprano y el otro no.
+#
+# No podemos "corregir" el token que eligio mal sin re-entrenar el modelo, pero SI
+# tenemos, gratis, una segunda fuente independiente: la segmentacion clasica ya
+# detecto las cabezas de nota de este pentagrama ANTES de que el transformer
+# corriera (staff.get_notes()). Si la cantidad de notas que devolvio el
+# transformer se aleja demasiado de esa cuenta, es una senal barata de que la
+# decodificacion se desvio. Como el decoder es determinista (greedy, sin
+# aleatoriedad), reintentar con la MISMA imagen da exactamente el mismo
+# resultado; en cambio center_image_on_canvas/get_tr_omr_canvas_size ya
+# soportaban un margen vertical (definido pero sin usar hasta ahora) que cambia
+# la escala y alineacion de pixeles con la que se recorta y centra el
+# pentagrama, sin recortar contenido real. Eso le da al decoder una entrada
+# distinta y, con ella, otra oportunidad de no repetir el mismo desvio.
+_SUSPICIOUS_MISMATCH_MIN_ABS = 3
+_SUSPICIOUS_MISMATCH_RATIO = 0.35
+
+# Cuantos pasos "dudosos" se prueban con la segunda mejor opcion antes de
+# rendirse (ver _retry_with_second_best). Cada intento es una decodificacion
+# completa del pentagrama, asi que el limite es por costo: en un celular cada
+# pasada cuesta segundos.
+_SECOND_BEST_MAX_ATTEMPTS = 3
+
+
+def _decoded_note_count(symbols: list[EncodedSymbol]) -> int:
+    """
+    Cuenta cabezas de nota, para comparar contra staff.get_notes().
+
+    OJO con "chord": NO es una cabeza de nota, es un MARCADOR que dice que el
+    simbolo SIGUIENTE se apila sobre el anterior (ver vocabulary._group_into_chords:
+    el token "chord" solo prende is_in_chord y es el simbolo que viene despues el
+    que se agrega al acorde). Contarlo ademas del note_* que le sigue contaba dos
+    veces cada nota de acorde e inflaba el total ~48% en musica de piano, con lo
+    cual _is_suspicious_mismatch daba positivo en CASI TODOS los pentagramas y
+    disparaba reintentos carisimos donde no habia ningun problema.
+    """
+    return sum(1 for s in symbols if s.rhythm.startswith("note_"))
+
+
+def _barline_count(symbols: list[EncodedSymbol]) -> int:
+    """
+    Cuenta los tokens que cierran un compas, con el MISMO criterio que usa
+    music_xml_generator.build_measures ("barline" in rhythm) para decidir
+    cuando arranca un compas nuevo.
+
+    Es la guarda de seguridad del reintento: la numeracion de compases del XML
+    final es SECUENCIAL y global (measure_number += 1 en cada barline, ver
+    music_xml_generator.py). Si el reintento decodifica una cantidad distinta
+    de barras de compas para este pentagrama, no solo puede quedar sin
+    arreglar el compas sospechoso: corre la numeracion de TODOS los compases
+    que vienen despues en la partitura, y con eso rompe el emparejado
+    compas-imagen de sistemas enteros que ni siquiera tenian el problema
+    original. Por eso el reintento solo se acepta si preserva esta cuenta.
+    """
+    return sum(1 for s in symbols if "barline" in s.rhythm)
+
+
+def _is_suspicious_mismatch(detected_noteheads: int, decoded_notes: int) -> bool:
+    if detected_noteheads == 0:
+        return False
+    diff = abs(detected_noteheads - decoded_notes)
+    if diff <= _SUSPICIOUS_MISMATCH_MIN_ABS:
+        return False
+    return diff / detected_noteheads > _SUSPICIOUS_MISMATCH_RATIO
+
+
+def _retry_with_second_best(
+    index: int,
+    staff_image: NDArray,
+    transformed_staff: Staff,
+    config: Config,
+    *,
+    margins: list[float],
+    result: list[EncodedSymbol],
+    detected_noteheads: int,
+    expected_barlines: int | None,
+) -> list[EncodedSymbol] | None:
+    """
+    Reintenta la decodificacion forzando la SEGUNDA mejor opcion en el paso
+    donde el modelo estuvo menos seguro.
+
+    Por que sirve: el decoder es greedy y realimenta cada token que predice, asi
+    que un solo paso en falso queda dentro del contexto y arruina todo lo que
+    sigue en esa imagen (exposure bias). Como no hay ninguna aleatoriedad,
+    reintentar tal cual da EXACTAMENTE el mismo resultado; hay que empujarlo a
+    otra rama a proposito. `margins` dice donde dudo mas, que es el lugar mas
+    barato para intentarlo.
+
+    Se prueban los pasos mas dudosos de a uno y se acepta el primero que mejore.
+    Devuelve None si ninguno mejoro.
+    """
+    if not margins:
+        return None
+
+    # Pasos ordenados de menos a mas confianza, sin contar los del final
+    # (un desvio ahi ya casi no arrastra nada).
+    candidatos = sorted(range(len(margins)), key=lambda i: margins[i])
+    candidatos = [c for c in candidatos if c < len(margins) - 1][:_SECOND_BEST_MAX_ATTEMPTS]
+
+    _diag_log(
+        f"RETRY Staff {index}: dudoso (notas transformer={_decoded_note_count(result)} "
+        f"vs segmentacion={detected_noteheads}, barras 1er intento={_barline_count(result)}, "
+        f"esperadas={expected_barlines}). Pasos a probar: {candidatos}"
+    )
+
+    for paso in candidatos:
+        alternativa, _margins, _ok = parse_staff_tromr(
+            staff_image=staff_image,
+            staff=transformed_staff,
+            config=config,
+            second_best_at=paso,
+        )
+        alt_notes = _decoded_note_count(alternativa)
+        alt_barlines = _barline_count(alternativa)
+
+        mejor_en_notas = abs(alt_notes - detected_noteheads) < abs(
+            _decoded_note_count(result) - detected_noteheads
+        )
+        if expected_barlines is not None:
+            # Si sabemos cuantos compases tiene REALMENTE este pentagrama (los
+            # conto la deteccion visual sobre la imagen, que es independiente
+            # del transformer), esa es la mejor evidencia disponible: se acepta
+            # la alternativa que acierte esa cuenta.
+            if alt_barlines == expected_barlines and _barline_count(result) != expected_barlines:
+                msg = (
+                    f"Staff {index}: el reintento (segunda opcion en el paso {paso}) "
+                    f"acerto la cantidad de compases esperada ({expected_barlines}); se usa."
+                )
+                eprint(msg)
+                _diag_log(f"RETRY {msg}")
+                return alternativa
+            if alt_barlines != expected_barlines:
+                _diag_log(
+                    f"RETRY Staff {index}: paso {paso} dio {alt_barlines} barras "
+                    f"(esperadas {expected_barlines}); descartado."
+                )
+                continue
+        elif _barline_count(alternativa) != _barline_count(result):
+            # Sin referencia geometrica no se arriesga a cambiar la cantidad de
+            # compases: correria la numeracion de toda la partitura.
+            _diag_log(
+                f"RETRY Staff {index}: paso {paso} cambio la cantidad de barras "
+                f"({_barline_count(result)} -> {alt_barlines}) sin referencia geometrica; "
+                "descartado."
+            )
+            continue
+
+        if mejor_en_notas:
+            msg = (
+                f"Staff {index}: el reintento (segunda opcion en el paso {paso}) mejoro la "
+                f"cuenta de notas ({_decoded_note_count(result)} -> {alt_notes}, objetivo "
+                f"{detected_noteheads}); se usa."
+            )
+            eprint(msg)
+            _diag_log(f"RETRY {msg}")
+            return alternativa
+
+    _diag_log(
+        f"RETRY Staff {index}: se agotaron los {len(candidatos)} intentos sin encontrar una "
+        "alternativa que acierte la cantidad de compases esperada; se conserva el resultado "
+        "original."
+    )
+    return None
+
+
 def parse_staff_image(
-    debug: Debug, index: int, staff: Staff, image: NDArray, regions: StaffRegions, config: Config
+    debug: Debug,
+    index: int,
+    staff: Staff,
+    image: NDArray,
+    regions: StaffRegions,
+    *,
+    config: Config,
+    expected_barlines: int | None = None,
 ) -> list[EncodedSymbol]:
     staff_image, transformed_staff = prepare_staff_image(
         debug, index, staff, image, regions=regions
     )
     eprint("Running TrOmr inference on staff image", index)
-    result = parse_staff_tromr(staff_image=staff_image, staff=transformed_staff, config=config)
+    result, margins, supports_second_best = parse_staff_tromr(
+        staff_image=staff_image, staff=transformed_staff, config=config
+    )
+
+    detected_noteheads = len(staff.get_notes())
+    decoded_notes = _decoded_note_count(result)
+    # Dos senales independientes de que la decodificacion se desvio:
+    #  - la cuenta de notas no se parece a la que vio la segmentacion, y
+    #  - la cuenta de COMPASES no coincide con la que midio la geometria sobre
+    #    la imagen. Esta segunda es la que importa para el emparejado
+    #    compas-imagen del reproductor, y sin ella un pentagrama con la cantidad
+    #    de notas correcta pero una barra de menos nunca se reintentaba.
+    barlines_mismatch = (
+        expected_barlines is not None and _barline_count(result) != expected_barlines
+    )
+    if _is_suspicious_mismatch(detected_noteheads, decoded_notes) or barlines_mismatch:
+        eprint(
+            f"Staff {index}: sospechoso -- el transformer devolvio {decoded_notes} notas "
+            f"pero la segmentacion detecto {detected_noteheads} cabezas de nota. "
+            "Reintentando con un recorte perturbado."
+        )
+        _diag_log(
+            f"RETRY Staff {index}: sospechoso (notas transformer={decoded_notes} vs "
+            f"segmentacion={detected_noteheads}; barras={_barline_count(result)} vs "
+            f"esperadas={expected_barlines}). supports_second_best={supports_second_best}"
+        )
+        # Primero, si el modelo expone logits, se intenta la via directa:
+        # empujar la decodificacion a otra rama en el punto mas dudoso.
+        if supports_second_best:
+            alternativa = _retry_with_second_best(
+                index,
+                staff_image,
+                transformed_staff,
+                config,
+                margins=margins,
+                result=result,
+                detected_noteheads=detected_noteheads,
+                expected_barlines=expected_barlines,
+            )
+            if alternativa is not None:
+                return alternativa
+
+        retry_margin = max(4, tr_omr_max_height // 16)
+        retry_image, retry_staff = prepare_staff_image(
+            debug, index, staff, image, regions=regions, margin_top=retry_margin
+        )
+        retry_result, _retry_margins, _ = parse_staff_tromr(
+            staff_image=retry_image, staff=retry_staff, config=config
+        )
+        retry_decoded = _decoded_note_count(retry_result)
+        # Criterio de aceptacion de la cantidad de compases:
+        #
+        # Por defecto se exige que el reintento NO cambie la cantidad de barras
+        # respecto del primer intento (ver _barline_count: cambiarla corre la
+        # numeracion de toda la partitura). Pero si la deteccion visual ya nos
+        # dijo cuantos compases tiene REALMENTE este pentagrama, esa es mejor
+        # evidencia que "que coincida con el primer intento": el primer intento
+        # puede ser justamente el que esta mal.
+        if expected_barlines is not None:
+            same_measure_count = _barline_count(retry_result) == expected_barlines
+        else:
+            same_measure_count = _barline_count(retry_result) == _barline_count(result)
+        improved = abs(retry_decoded - detected_noteheads) < abs(decoded_notes - detected_noteheads)
+        if same_measure_count and improved:
+            msg = (
+                f"Staff {index}: el reintento mejoro la cuenta de notas "
+                f"({decoded_notes} -> {retry_decoded}, objetivo {detected_noteheads}) sin "
+                "cambiar la cantidad de compases; se usa el resultado del reintento."
+            )
+            eprint(msg)
+            _diag_log(f"RETRY-IMG {msg}")
+            staff_image, transformed_staff, result = retry_image, retry_staff, retry_result
+        elif not same_measure_count:
+            msg = (
+                f"Staff {index}: el reintento decodifico una cantidad distinta de compases "
+                f"({_barline_count(result)} -> {_barline_count(retry_result)} barras); se "
+                "descarta para no correr la numeracion del resto de la partitura, aunque la "
+                f"cuenta de notas hubiera mejorado ({decoded_notes} -> {retry_decoded})."
+            )
+            eprint(msg)
+            _diag_log(f"RETRY-IMG {msg}")
+        else:
+            msg = (
+                f"Staff {index}: el reintento no mejoro (sigue en {retry_decoded} contra "
+                f"objetivo {detected_noteheads}); se conserva el resultado original."
+            )
+            eprint(msg)
+            _diag_log(f"RETRY-IMG {msg}")
+
     if debug.debug:
         result_image = staff_image.copy()
         for i, symbol in enumerate(result):
@@ -259,11 +561,23 @@ def parse_staff_image(
 
 
 def parse_staffs(
-    debug: Debug, staffs: list[MultiStaff], image: NDArray, config: Config, selected_staff: int = -1
+    debug: Debug,
+    staffs: list[MultiStaff],
+    image: NDArray,
+    config: Config,
+    selected_staff: int = -1,
+    barlines_per_system: list[int] | None = None,
 ) -> list[list[EncodedSymbol]]:
     """
     Dewarps each staff and then runs it through an algorithm which extracts
     the rhythm and pitch information.
+
+    `barlines_per_system[k]` es cuantos compases detecto sobre la IMAGEN el
+    analisis geometrico para el sistema k (ver measure_geometry.py). Es una
+    segunda opinion independiente del transformer, y se usa para decidir si un
+    reintento vale la pena: sin ella solo se puede exigir "que el reintento
+    coincida con el primer intento", que no sirve cuando el que esta mal es
+    justamente el primer intento.
     """
     staffs = _ensure_same_number_of_staffs(staffs, image)
     # For simplicity we call every staff in a multi staff a voice,
@@ -281,7 +595,16 @@ def parse_staffs(
                 eprint("Ignoring staff due to selected_staff argument", i)
                 i += 1
                 continue
-            result_staff = parse_staff_image(debug, i, staff, image, regions, config)
+            # Un compas por barra: en un sistema de N compases hay N barras
+            # contando la de cierre, que es justo lo que cuenta _barline_count.
+            expected_barlines = None
+            if barlines_per_system and staff_index < len(barlines_per_system):
+                expected_barlines = barlines_per_system[staff_index]
+
+            result_staff = parse_staff_image(
+                debug, i, staff, image, regions, config=config,
+                expected_barlines=expected_barlines,
+            )
             appdata.homr_progress += progress_increment
             if len(result_staff) == 0:
                 eprint("Skipping empty staff", i)

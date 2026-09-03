@@ -14,7 +14,21 @@ class FilePaths:
 
         self.encoder_path = os.path.join(MODEL_STORAGE, f"encoder_{self.model_name}_int8.tflite")
 
-        self.decoder_path = os.path.join(MODEL_STORAGE, f"decoder_{self.model_name}_int8.onnx")
+        # "_logits" y no "_int8" a proposito, aunque este modelo TAMBIEN esta
+        # cuantizado a int8 (mismos nodos DynamicQuantizeLinear/MatMulInteger,
+        # mismo tamanio, misma version 414 que el anterior).
+        #
+        # El nombre cambia porque cambia el CONTRATO del grafo: el decoder que
+        # se usaba antes (decoder_414_int8.onnx, del release de Andromr) traia
+        # el argmax horneado y devolvia el token ya elegido (int64), mientras
+        # que este devuelve los LOGITS crudos (float, [1, 1, vocab]). Con los
+        # logits se puede saber que otras opciones barajo el modelo en cada
+        # paso, que es lo que habilita reintentar por la segunda mejor opcion
+        # cuando la decodificacion se desvia (ver staff_parsing.py).
+        #
+        # Ademas, cambiar el nombre hace la migracion sola: check_for_missing_models
+        # ve que falta y lo descarga, y delete_unused_models borra el viejo.
+        self.decoder_path = os.path.join(MODEL_STORAGE, f"decoder_{self.model_name}_logits.onnx")
 
         self.checkpoint = os.path.join(
             root_dir,

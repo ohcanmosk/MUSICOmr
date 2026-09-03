@@ -1,5 +1,5 @@
 # main file of the app
-# Andromr class is the main class of the app
+# MUSICOmr class is the main class of the app
 
 # Kivy imports
 from kivy.lang import Builder
@@ -48,7 +48,17 @@ from homr.relieur import merge_xmls
 from homr.simple_logging import eprint
 from validation.rate_validation_result import rate_folder
 from globals import APP_PATH, XML_PATH, IMAGE_PATH, MODEL_STORAGE, appdata, APP_STORAGE
-from utils import get_sys_theme, safe_filename, pdf_to_img, downscale_cv2
+from utils import get_sys_theme, safe_filename, pdf_to_img, downscale_cv2, thumb_path_for
+from play_score import prepare_and_play
+from webview_player import close_player, is_player_open
+
+# Carpeta temporal donde se arma el reproductor (player.html + data + imagenes)
+PLAYER_WORK = os.path.join(APP_STORAGE, "player")
+# Carpeta donde se guardan las imagenes/coordenadas de cada partitura.
+# IMPORTANTE: va SEPARADA de XML_PATH. La lista de la pantalla Home muestra el
+# contenido de XML_PATH, asi que cualquier archivo auxiliar guardado ahi aparece
+# como si fuera un documento mas.
+PLAYER_ASSETS = os.path.join(APP_STORAGE, "player_assets")
 
 if platform == "android":
     from androidstorage4kivy import SharedStorage, ShareSheet  # type: ignore
@@ -227,7 +237,18 @@ class LandingPage(Screen):
         Clock.schedule_once(self.update_scrollview, 0)
 
     def update_scrollview(self, *args):
-        self.files = os.listdir(XML_PATH)
+        # Solo los .musicxml son documentos. Cualquier otro archivo que haya quedado
+        # en la carpeta (imagenes/coordenadas de versiones anteriores) se limpia,
+        # para que no aparezca como si fuera una partitura mas.
+        all_files = os.listdir(XML_PATH)
+        for name in all_files:
+            if name.endswith(".png") or name.endswith(".coords.json"):
+                try:
+                    os.remove(os.path.join(XML_PATH, name))
+                except Exception:
+                    pass
+
+        self.files = sorted(f for f in os.listdir(XML_PATH) if f.endswith(".musicxml"))
         text_lables = [os.path.splitext(file)[0] for file in self.files]
         scroll_box = self.ids.scroll_box
         scroll_box.clear_widgets()
@@ -241,14 +262,26 @@ class LandingPage(Screen):
                 spacing=10,  # Adjust spacing between label and button
             )
 
+            # El nombre se recorta con puntos suspensivos en vez de envolver.
+            # Sin text_size el label no conoce su ancho, envuelve en cuantas
+            # lineas haga falta y se desborda fuera de los dp(50) de la fila,
+            # pisando visualmente el nombre de los documentos vecinos.
             l_name = ClickableLabel(
                 text=text,
-                size_hint_x=0.9,  # Make label take most space
+                size_hint_x=1,
                 size_hint_y=None,
                 height=dp(50),
-                halign="center",
+                halign="left",
+                valign="center",
+                shorten=True,
+                shorten_from="right",
+                max_lines=2,
                 handler=lambda func, path=os.path.join(XML_PATH, file): self.rename_dialog(path),
             )
+            # text_size ata el area de texto al tamanio del widget: es lo que
+            # habilita halign/valign y el recorte. Se rebindea en cada cambio de
+            # tamanio para que siga funcionando al rotar la pantalla.
+            l_name.bind(size=lambda w, s: setattr(w, "text_size", s))
 
             b_delete = MDIconButton(
                 icon="delete-outline",
@@ -270,8 +303,46 @@ class LandingPage(Screen):
                 icon_color=self.app.theme_cls.text_color,
             )
 
+            # Exporta/comparte las imagenes + JSON de compases (geom-v15 y
+            # cv-extractor) de esta partitura, para poder diagnosticar bugs de
+            # deteccion de compases fuera del dispositivo (ver
+            # MUSICOmr.export_diagnostics). Se pinta VIOLETA solo si ya hay
+            # imagenes de pagina guardadas (se generan solas al terminar de
+            # escanear, no hace falta abrir ningun reproductor); si todavia no
+            # hay nada que reportar queda GRIS.
+            diag_ready = self.app.diagnostics_ready(os.path.join(XML_PATH, file))
+            b_diag = MDIconButton(
+                icon="alert-circle-outline",
+                on_release=lambda func, path=os.path.join(XML_PATH, file): self.app.export_diagnostics(path),
+                size_hint_x=None,
+                pos_hint={"center_y": 0.5},
+                theme_icon_color="Custom",
+                icon_color=(0.6, 0.4, 0.9, 1) if diag_ready else (0.45, 0.45, 0.45, 1),
+            )
+
+            b_play = MDIconButton(
+                icon="music-note",
+                on_release=lambda func, path=os.path.join(XML_PATH, file): self.app.play_file(path),
+                size_hint_x=None,
+                pos_hint={"center_y": 0.5},
+                theme_icon_color="Custom",
+                icon_color=self.app.theme_cls.primary_color,
+            )
+
+            # NOTA: aca habia un segundo boton de reproducir (celeste) que forzaba
+            # el detector de compases alternativo (OpenCV). Se saco de la interfaz
+            # porque, medido sobre una partitura completa, ambos metodos detectan
+            # exactamente los mismos compases por sistema y coinciden al pixel en
+            # horizontal (difieren solo en el alto de la caja resaltada), asi que
+            # ocupaba una columna sin aportar nada. El detector alternativo SIGUE
+            # existiendo (measure_extractor_cv.py + play_file_cv) y ahora se usa
+            # solo cuando hace falta: play_score.prepare_and_play cae en el
+            # automaticamente si homr no dejo coordenadas.
+
             row.add_widget(l_name)
+            row.add_widget(b_play)
             row.add_widget(b_export)
+            row.add_widget(b_diag)
             row.add_widget(b_delete)
             scroll_box.add_widget(row)  # Add row instead of individual widgets
 
@@ -345,8 +416,41 @@ class LandingPage(Screen):
         Deletes a certain element of the scrollview
         Args:
             index(int): index of the element in the scrollview that should be deleted
+
+        Deja rastro en diagnostics_debug.log (ver MUSICOmr._diag_log) de cada
+        paso: antes esto usaba shutil.rmtree(..., ignore_errors=True), que
+        traga CUALQUIER error de borrado en silencio -- si la carpeta de
+        player_assets no se pudo borrar (permisos, archivo en uso, lo que
+        sea), no habia forma de enterarse, y un re-escaneo posterior con el
+        mismo nombre podia terminar mezclado con archivos viejos que
+        sobrevivieron. Ahora se loguea y se confirma explicitamente que la
+        carpeta quedo borrada.
         """
-        os.remove(path)
+        stem = os.path.splitext(os.path.basename(path))[0]
+        assets = os.path.join(APP_STORAGE, "player_assets", stem)
+        self.app._diag_log(f"DELETE: borrando musicxml {path}")
+        try:
+            os.remove(path)
+            self.app._diag_log("DELETE: os.remove del musicxml OK")
+        except Exception as e:
+            self.app._diag_log(f"DELETE: os.remove del musicxml FALLO: {e}")
+            self.dialog_delete.dismiss()
+            self.app.show_info(text=f"No se pudo borrar el archivo:\n{e}", title="Error")
+            return
+
+        try:
+            import shutil as _sh
+            if os.path.isdir(assets):
+                _sh.rmtree(assets, ignore_errors=False)
+                still_there = os.path.isdir(assets)
+                self.app._diag_log(
+                    f"DELETE: rmtree de {assets} -> "
+                    + ("SIGUE EXISTIENDO (no se borro)" if still_there else "borrada OK")
+                )
+            else:
+                self.app._diag_log(f"DELETE: {assets} no existia, nada que borrar")
+        except Exception as e:
+            self.app._diag_log(f"DELETE: rmtree de {assets} FALLO: {e}")
         self.dialog_delete.dismiss()
         self.update_scrollview()
 
@@ -357,7 +461,8 @@ class ProgressPage(Screen):
         self.app = MDApp.get_running_app()
 
     def on_enter(self):
-        self.ids.title.text = ""
+        # Por defecto, el nombre del archivo cargado (vacio si vino del escaner).
+        self.ids.title.text = getattr(self.app, "suggested_title", "") or ""
 
     def update_progress_bar(self):
         """
@@ -369,12 +474,27 @@ class ProgressPage(Screen):
 
     def _update_progress_bar_status(self):
         # Update the UI
-        self.ids.progress_bar.value = int(appdata.homr_progress)
-        self.ids.progress_label.text = str(appdata.homr_state)
+        page_info = getattr(self.app, "page_info", None)
+        progress = float(appdata.homr_progress)
+
+        if page_info and page_info[1] > 1:
+            current, total = page_info
+            # homr informa el avance DE LA PAGINA actual; lo convertimos en avance
+            # global para que la barra no vuelva atras en cada pagina nueva.
+            progress = ((current - 1) + progress / 100.0) / total * 100.0
+            self.ids.progress_label.text = "{} · Página {}/{}".format(
+                appdata.homr_state, current, total
+            )
+        else:
+            self.ids.progress_label.text = str(appdata.homr_state)
+
+        self.ids.progress_bar.value = int(progress)
+
         # Check if the thread is finished
         if self.app.homr_future.done():
             # Stop the scheduled updates
             Clock.unschedule(self.update_progress_event)
+            self.app.page_info = None
             if self.app.homr_future.result()[0]:
                 self.app.show_info(text=self.app.homr_future.result()[1])
             Clock.schedule_once(lambda dt: self.app.change_screen("landing"))
@@ -497,12 +617,20 @@ class DownloadPage(Screen):
                 self.app.show_info(text=self.app.future.result()[1], title="Error")
                 Clock.schedule_once(lambda dt: self.app.change_screen("landing"))
             elif scanner:
+                # Se vuelve al menu ANTES de abrir el escaner/selector: si el
+                # usuario los cancela sin elegir nada, vuelve a la app y esta
+                # pantalla ya no tiene nada que mostrar ni boton para salir,
+                # asi que quedaba atrapado y habia que cerrar la app entera.
+                self.app.change_screen("landing")
                 if platform == "android":
                     start_document_scan()
                 else:
-                    self.pick_file()
+                    # self.pick_file() no existe: pick_file vive en la app, no
+                    # en esta pantalla.
+                    self.app.pick_file()
 
             elif file_chooser:
+                self.app.change_screen("landing")
                 self.app.pick_file()
             else:
                 self.app.change_screen("settings")
@@ -543,24 +671,45 @@ class EditFilePage(Screen):
 
     def _display_imgs(self, paths):
         """
-        Internal method that actually performs the UI updates
+        Internal method that actually performs the UI updates.
+
+        Los widgets se crean todos de una (asi imgs_to_display y las posiciones
+        en image_box quedan alineadas desde el principio, que es de lo que
+        depende delete_image), pero las texturas se van cargando de a poco: con
+        un PDF de 100 hojas, decodificar y subir 100 texturas en una sola pasada
+        deja la app clavada varios segundos.
         """
+        pendientes = []
         for path in paths:
             self.imgs_to_display.append(path)
-
-            # downscale image to save time during rendering
-            buf, _, text_res = downscale_cv2(path, 0.25)
-
-            # create texture from buffer
-            texture = Texture.create(size=text_res, colorfmt="rgb")
-            texture.blit_buffer(buf, colorfmt="rgb", bufferfmt="ubyte")
-
-            # create Image widget
             img_widget = Image(fit_mode="contain")
             self.ids.image_box.add_widget(img_widget)
+            pendientes.append((img_widget, path))
+        self._cargar_texturas(pendientes)
 
-            # and set texture
-            img_widget.texture = texture
+    def _cargar_texturas(self, pendientes, por_frame=2):
+        """Carga las miniaturas de a lotes, cediendo el hilo entre uno y otro."""
+        if not pendientes:
+            return
+        for img_widget, path in pendientes[:por_frame]:
+            try:
+                # La miniatura la deja pdf_to_img en la misma pasada del render.
+                # Si no existe (documento escaneado, imagen suelta) se cae al
+                # original reescalado, que es lo que se hacia siempre.
+                miniatura = thumb_path_for(path)
+                if os.path.exists(miniatura):
+                    buf, _, text_res = downscale_cv2(miniatura, 1.0)
+                else:
+                    buf, _, text_res = downscale_cv2(path, 0.25)
+                texture = Texture.create(size=text_res, colorfmt="rgb")
+                texture.blit_buffer(buf, colorfmt="rgb", bufferfmt="ubyte")
+                img_widget.texture = texture
+            except Exception as e:
+                eprint(f"No se pudo previsualizar {path}: {e}")
+
+        resto = pendientes[por_frame:]
+        if resto:
+            Clock.schedule_once(lambda dt: self._cargar_texturas(resto, por_frame), 0)
 
 
 class License(RecycleView):
@@ -644,7 +793,13 @@ class PrivacyPolicy(RecycleView):
 
 
 # App class
-class Andromr(MDApp):
+class MUSICOmr(MDApp):
+    # Titulo sugerido para la pantalla de progreso: nombre del archivo cargado.
+    # Queda vacio cuando el documento viene del escaner (no hay archivo de origen).
+    suggested_title = ""
+    # (pagina_actual, total_paginas) mientras corre el OMR; None si no aplica.
+    page_info = None
+
     # Setup methods
     def build(self):
         self.setup()
@@ -688,12 +843,18 @@ class Andromr(MDApp):
         """
         Initializes all the attributes of the class needed
         """
-        self.title = "Andromr"
+        self.title = "MUSICOmr"
         self.appdata = appdata
 
         # widgets
         self.last_screens = deque(maxlen=4)
         self.previous_screen = None
+        # Pantallas desde las que el boton "atras" puede volver. "downloadpage"
+        # esta incluida a proposito: sin ella el back button no hacia NADA ahi
+        # (ver switch_to_previous_screen) y, como esa pantalla tampoco tiene
+        # boton propio de salida, la unica forma de salir era cerrar la app.
+        # "progress" queda afuera adrede: no conviene abandonar una
+        # transcripcion a medias con el back button.
         self.returnables = [
             "landing",
             "settings",
@@ -701,6 +862,7 @@ class Andromr(MDApp):
             "licensepage",
             "privacypolicypage",
             "edit_file",
+            "downloadpage",
         ]
 
         # themes
@@ -722,7 +884,27 @@ class Andromr(MDApp):
         Window.bind(on_keyboard=self.on_custom_back)
         if platform == "android":
             activity_bind(on_activity_result=self.activity_result)
+            self._pedir_permiso_notificaciones()
         print("starting")
+
+    def _pedir_permiso_notificaciones(self):
+        """
+        Pide POST_NOTIFICATIONS (necesario recien desde Android 13).
+
+        El servicio en primer plano que sostiene la transcripcion funciona
+        aunque se deniegue, pero su notificacion no se muestra y el usuario se
+        queda sin ninguna senal de que hay trabajo en curso. Se pide una sola
+        vez al arrancar; si el permiso no existe en esta version de Android, el
+        import o la constante fallan y no se hace nada.
+        """
+        try:
+            from android.permissions import Permission, request_permissions  # noqa: PLC0415
+
+            permiso = getattr(Permission, "POST_NOTIFICATIONS", None)
+            if permiso is not None:
+                request_permissions([permiso])
+        except Exception as e:
+            eprint(f"No se pudo pedir el permiso de notificaciones: {e}")
 
     def nav_bar_height_dp(self, offset=0, default=32) -> float:
         """
@@ -742,6 +924,14 @@ class Andromr(MDApp):
     def on_custom_back(self, window, key, scancode, codepoint, modifiers):
         print(f"Key pressed: {key}")  # Should print 27 for back button
         if key == 27:
+            # El reproductor se agrega como overlay ENCIMA de toda la UI de Kivy
+            # (no es una Screen), asi que la navegacion normal de mas abajo no lo
+            # ve ni lo cierra. Si esta abierto, el back button lo cierra a el
+            # primero -- asi el usuario siempre tiene una salida aunque el
+            # mecanismo de cierre normal (boton "Cerrar" del HTML) falle.
+            if is_player_open():
+                close_player()
+                return True
             self.switch_to_previous_screen()
             return True
         return False
@@ -799,6 +989,205 @@ class Andromr(MDApp):
         else:
             toast(text=text)
 
+    def play_file_cv(self, musicxml_path: str):
+        """Reproductor con el detector de compases ALTERNATIVO (OpenCV)."""
+        self.play_file(musicxml_path, method="cv")
+
+    def _diag_log(self, msg: str):
+        """
+        Deja un rastro en disco de cada paso del boton de diagnostico,
+        escrito y flusheado/fsyncado en el momento (no al final): si la app se
+        cierra sola sin mostrar ningun error (sintoma reportado), un toast o
+        un dialogo que todavia no llego a pintarse en pantalla no sirve de
+        nada -- pero esta linea ya quedo escrita en el archivo ANTES de que
+        pase lo que sea que la mata. Lo que falte despues de la ultima linea
+        es, por descarte, donde esta el problema.
+        """
+        try:
+            path = os.path.join(APP_STORAGE, "diagnostics_debug.log")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"{datetime.now().isoformat()} {msg}\n")
+                f.flush()
+                os.fsync(f.fileno())
+        except Exception:
+            pass
+
+    def diagnostics_ready(self, musicxml_path: str) -> bool:
+        """
+        True si ya hay al menos una imagen de pagina guardada para esta
+        partitura (se generan solas al terminar de escanear -- ver run_homr,
+        seccion "Dejar las imagenes/coordenadas del reproductor" -- asi que NO
+        hace falta abrir ningun reproductor primero). Controla si el boton de
+        diagnostico se pinta gris o violeta en la lista.
+        """
+        stem = os.path.splitext(os.path.basename(musicxml_path))[0]
+        assets_dir = os.path.join(PLAYER_ASSETS, stem)
+        try:
+            return any(n.endswith(".png") for n in os.listdir(assets_dir))
+        except Exception:
+            return False
+
+    def export_diagnostics(self, musicxml_path: str):
+        """
+        Arma un .zip con las imagenes de cada pagina y los JSON de compases de
+        AMBOS metodos (geom-v15 -- pN.coords.json, dejado por homr al
+        transcribir -- y cv-extractor -- pN.cv.json, generado aca si todavia
+        no existe) para esta partitura, y lo comparte con el share sheet de
+        Android.
+
+        Por que: los bugs de deteccion de compases (compases fusionados o
+        faltantes) dependen de la imagen exacta que proceso el celular; una
+        reconstruccion aproximada (mismo PDF a otro DPI, otra foto/escaneo) NO
+        alcanza para ubicar la barra que fallo. Este boton entrega el dato
+        exacto sin depender de reproducir el pipeline de ML fuera del
+        dispositivo.
+
+        El trabajo pesado (OpenCV sobre cada pagina + comprimir el zip) corre
+        en un hilo aparte: si corriera en el hilo de UI, la app se quedaba sin
+        responder unos segundos sin ningun aviso, y parecia trabada o cerrada.
+
+        TODO el cuerpo esta envuelto en try/except (aca y en
+        _build_diagnostics_zip): una excepcion sin atrapar dentro de un
+        threading.Thread comun no queda contenida por Kivy y se llevaba puesta
+        toda la app sin mostrar nada en pantalla.
+        """
+        self._diag_log("01 export_diagnostics: entro")
+        try:
+            self._diag_log("02 export_diagnostics: chequeando diagnostics_ready")
+            if not self.diagnostics_ready(musicxml_path):
+                self._diag_log("02b export_diagnostics: not ready, salgo")
+                self.show_toast("Todavia no hay imagenes de pagina para esta partitura")
+                return
+            self._diag_log("03 export_diagnostics: ready=True")
+
+            stem = os.path.splitext(os.path.basename(musicxml_path))[0]
+            assets_dir = os.path.join(PLAYER_ASSETS, stem)
+
+            self._diag_log("04 export_diagnostics: voy a mostrar toast")
+            self.show_toast("Generando diagnostico...")
+            self._diag_log("05 export_diagnostics: toast mostrado, arranco Thread")
+            Thread(
+                target=self._build_diagnostics_zip,
+                args=(musicxml_path, assets_dir, stem),
+                daemon=True,
+            ).start()
+            self._diag_log("06 export_diagnostics: Thread.start() volvio OK")
+        except Exception:
+            import traceback
+            tb = traceback.format_exc()
+            self._diag_log(f"EXC export_diagnostics: {tb}")
+            eprint(f"export_diagnostics fallo: {tb}")
+            self.show_info(text=f"Error al generar el diagnostico:\n{tb[-600:]}", title="Error")
+
+    def _build_diagnostics_zip(self, musicxml_path, assets_dir, stem):
+        """Corre en un hilo de background (ver export_diagnostics)."""
+        self._diag_log("10 _build_diagnostics_zip: hilo arranco")
+        try:
+            import zipfile
+
+            try:
+                from measure_extractor_cv import extract_measures_cv
+                self._diag_log("11 _build_diagnostics_zip: import extract_measures_cv OK")
+            except Exception:
+                extract_measures_cv = None
+                self._diag_log("11b _build_diagnostics_zip: import extract_measures_cv fallo (sigo sin cv)")
+
+            n_pages = n_coords = n_cv = 0
+            page_names = sorted(n for n in os.listdir(assets_dir) if n.endswith(".png"))
+            self._diag_log(f"12 _build_diagnostics_zip: {len(page_names)} paginas encontradas")
+            for name in page_names:
+                n_pages += 1
+                png_path = os.path.join(assets_dir, name)
+                if os.path.exists(os.path.splitext(png_path)[0] + ".coords.json"):
+                    n_coords += 1
+                cv_json = os.path.splitext(png_path)[0] + ".cv.json"
+                # SIEMPRE se regenera (no solo "si no existe"): a diferencia del
+                # .coords.json (que exige re-escanear la partitura entera para
+                # que homr lo regenere), este es barato -- solo OpenCV sobre la
+                # imagen ya guardada -- y si no se refresca, el diagnostico
+                # queda mostrando para siempre el resultado de la PRIMERA vez
+                # que se toco este boton, sin importar cuantas veces se
+                # rebuildee measure_extractor.py despues (bug real: asi se
+                # vieron 3 exportaciones seguidas con el .cv.json identico).
+                if extract_measures_cv is not None:
+                    self._diag_log(f"13 _build_diagnostics_zip: generando cv.json de {name}")
+                    try:
+                        extract_measures_cv(png_path, cv_json)
+                    except Exception as e:
+                        self._diag_log(f"13b _build_diagnostics_zip: extract_measures_cv fallo en {name}: {e}")
+                        eprint(f"No se pudo generar el cv.json de diagnostico: {e}")
+                if os.path.exists(cv_json):
+                    n_cv += 1
+            self._diag_log(f"14 _build_diagnostics_zip: paginas OK, cv generados={n_cv}")
+
+            diag_dir = os.path.join(APP_STORAGE, "diagnostics")
+            zip_path = os.path.join(diag_dir, f"{stem}_diag.zip")
+            os.makedirs(diag_dir, exist_ok=True)
+            self._diag_log("15 _build_diagnostics_zip: armando zip")
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.write(musicxml_path, arcname=os.path.basename(musicxml_path))
+                for name in sorted(os.listdir(assets_dir)):
+                    zf.write(os.path.join(assets_dir, name), arcname=name)
+            self._diag_log("16 _build_diagnostics_zip: zip listo, programo Clock.schedule_once")
+
+            resumen = f"{n_pages} pag. · geom-v15: {n_coords} · cv-extractor: {n_cv}"
+            Clock.schedule_once(lambda dt: self._finish_diagnostics(zip_path, resumen))
+            self._diag_log("17 _build_diagnostics_zip: Clock.schedule_once volvio OK (fin del hilo)")
+        except Exception:
+            import traceback
+            tb = traceback.format_exc()
+            self._diag_log(f"EXC _build_diagnostics_zip: {tb}")
+            eprint(f"_build_diagnostics_zip fallo: {tb}")
+            Clock.schedule_once(
+                lambda dt: self.show_info(
+                    text=f"No se pudo armar el diagnostico:\n{tb[-600:]}", title="Error"
+                )
+            )
+
+    def _finish_diagnostics(self, zip_path, resumen):
+        """Vuelve al hilo de UI (Clock) para el toast/dialogo y el share sheet."""
+        self._diag_log("20 _finish_diagnostics: entro (hilo de UI)")
+        self.show_toast(f"Diagnostico listo: {resumen}")
+        self._diag_log("21 _finish_diagnostics: toast final mostrado")
+        if platform == "android":
+            try:
+                # share_file() vive en LandingPage, no en MUSICOmr: llamar
+                # self.share_file() desde esta clase fallaba con
+                # AttributeError. Se llama directo a SharedStorage/ShareSheet,
+                # importados a nivel de modulo (mismo codigo que usa
+                # LandingPage.share_file).
+                self._diag_log("22 _finish_diagnostics: voy a compartir")
+                uri = SharedStorage().copy_to_shared(zip_path)
+                ShareSheet().share_file(uri)
+                self._diag_log("23 _finish_diagnostics: share volvio OK")
+            except Exception as e:
+                import traceback
+                self._diag_log(f"EXC _finish_diagnostics/share_file: {traceback.format_exc()}")
+                self.show_info(text=f"No se pudo compartir el diagnostico: {e}", title="Error")
+        else:
+            self.show_info(
+                text=f"Diagnostico guardado en:\n{zip_path}\n\n{resumen}", title="Diagnostico"
+            )
+
+    def play_file(self, musicxml_path: str, method: str = "homr"):
+        """
+        Abre el reproductor visual (WebView) para un .musicxml de la lista.
+        Las paginas se buscan en PLAYER_ASSETS/<nombre>/pN.png
+        """
+        try:
+            prepare_and_play(
+                musicxml_path=musicxml_path,
+                work_dir=PLAYER_WORK,
+                assets_dir=PLAYER_ASSETS,
+                method=method,
+                on_error=lambda msg: self.show_info(
+                    text=f"Reproductor: {msg[:400]}", title="Error"
+                ),
+            )
+        except Exception as e:
+            eprint(f"Error abriendo el reproductor: {e}")
+            self.show_info(text=f"No se pudo abrir el reproductor: {e}", title="Error")
+
     def open_menu(self, button):
         self.menu.caller = button
         self.menu.open()
@@ -806,20 +1195,83 @@ class Andromr(MDApp):
     def menu_callback(self):
         self.menu.dismiss()
 
+    def _omr_service(self, encender: bool, texto: str = "Transcribiendo partitura..."):
+        """
+        Enciende/apaga el servicio en primer plano que sostiene el proceso
+        durante la transcripcion (ver java/OmrForegroundService.java).
+
+        El servicio se declara en el manifiesto desde p4a_hook.py, porque
+        ninguna opcion de buildozer permite agregar un <service> con
+        foregroundServiceType al <application> sin mandarlo a otro proceso.
+
+        Sin el, al irse a otra app Android congela el proceso y el OMR queda a
+        medias: con PDFs largos eso obligaba a quedarse mirando la pantalla.
+        Nunca debe romper el escaneo, asi que cualquier fallo se registra y se
+        sigue: si el servicio no arranca, se pierde el trabajo en segundo plano
+        pero la transcripcion en primer plano funciona igual que siempre.
+        """
+        if platform != "android":
+            return
+        try:
+            BuildVersion = autoclass("android.os.Build$VERSION")
+            contexto = activity.getApplicationContext()
+            # setClassName(Context, String) en vez de Intent(Context, Class):
+            # autoclass() devuelve un wrapper de pyjnius, no un java.lang.Class,
+            # asi que el constructor con Class no resuelve de forma confiable.
+            intent = Intent()
+            intent.setClassName(contexto, "com.musicomr.app.OmrForegroundService")
+            if encender:
+                intent.putExtra("text", texto)
+                # Desde Android 8 un servicio en primer plano no se puede
+                # arrancar con startService() estando en background.
+                if BuildVersion.SDK_INT >= 26:  # noqa: PLR2004
+                    activity.startForegroundService(intent)
+                else:
+                    activity.startService(intent)
+            else:
+                activity.stopService(intent)
+        except Exception as e:
+            eprint(f"No se pudo {'iniciar' if encender else 'detener'} el servicio OMR: {e}")
+
     # Homr methods
     def start_inference(self, path_to_images: list, out_paths: list = [], verify: bool = False):
         # go to progress page
         self.change_screen("progress")
+        self._omr_service(True)
         executor = ThreadPoolExecutor(max_workers=1)
         self.homr_future = executor.submit(self.run_homr, path_to_images, out_paths, verify)
+        # Se apaga con un callback del future y no con un try/finally dentro de
+        # run_homr porque ese metodo tiene varias salidas; asi queda cubierto
+        # tambien el caso de que termine por una excepcion. Se rebota al hilo de
+        # UI via Clock porque stopService() toca la actividad de Android.
+        self.homr_future.add_done_callback(
+            lambda f: Clock.schedule_once(lambda dt: self._omr_service(False), 0)
+        )
 
         update = Thread(target=self.root.get_screen("progress").update_progress_bar, daemon=True)
         update.start()
 
     def run_homr(self, paths: list, out_paths: list, verify: bool):
         t0 = perf_counter()
+        # Limpiamos restos de corridas anteriores: mas abajo, si no encontramos el
+        # archivo por nombre exacto, tomamos "el mas reciente", y un sobrante viejo
+        # daria coordenadas equivocadas.
+        try:
+            import glob as _glob
+            for _stale in _glob.glob(os.path.join(XML_PATH, "*.page.png")) + _glob.glob(
+                os.path.join(XML_PATH, "*.coords.json")
+            ):
+                os.remove(_stale)
+        except Exception:
+            pass
         out_paths_final = []
-        for path, out_path in zip_longest(paths, out_paths):
+        page_assets = []  # (png, coords) de cada pagina, EN ORDEN, para el reproductor
+        total_pages = len([p for p in paths if p is not None])
+        for page_num, (path, out_path) in enumerate(
+            zip_longest(paths, out_paths), start=1
+        ):
+            # Para que la pantalla de progreso muestre "Página X/N"
+            self.page_info = (page_num, total_pages)
             if out_path is None:
                 out_path = os.path.join(
                     XML_PATH,
@@ -835,6 +1287,75 @@ class Andromr(MDApp):
                     return True, text
             else:
                 homr(path=path, output_path=out_path)
+
+            # --- Guardar imagen y coordenadas para el reproductor visual ---
+            # Se guardan como temporales y al final se renombran a
+            # <xml final>.pN.png / .pN.coords.json (soporta PDFs multipagina).
+            base = os.path.splitext(out_path)[0]
+            png_tmp = base + ".__page.tmp"
+            coords_tmp = base + ".__coords.tmp"
+
+            # IMPORTANTE: se usa la .page.png que exporta homr (parcheado) y NO la
+            # imagen original subida, porque homr aplica autocrop() + resize_image()
+            # antes de detectar: los rectangulos de compas solo calzan sobre esa.
+            # El nombre del xml se arma con un timestamp de segundos, asi que en
+            # documentos de varias paginas el nombre exacto puede no coincidir.
+            # Por eso: primero probamos el nombre exacto y, si no esta, tomamos el
+            # archivo mas reciente que homr acaba de escribir.
+            def _find_recent(suffix):
+                exact = base + suffix
+                if os.path.exists(exact):
+                    return exact
+                try:
+                    import glob as _glob
+                    cands = _glob.glob(os.path.join(XML_PATH, "*" + suffix))
+                    if cands:
+                        return max(cands, key=os.path.getmtime)
+                except Exception:
+                    pass
+                return None
+
+            saved_png = None
+            homr_page = _find_recent(".page.png")
+            if homr_page and os.path.exists(homr_page):
+                try:
+                    os.replace(homr_page, png_tmp)
+                    saved_png = png_tmp
+                except Exception as e:
+                    eprint(f"No se pudo tomar la imagen de homr: {e}")
+            if saved_png is None:
+                # Respaldo: la imagen original (sin coordenadas alineadas)
+                try:
+                    import shutil
+                    shutil.copyfile(path, png_tmp)
+                    saved_png = png_tmp
+                except Exception as e:
+                    eprint(f"No se pudo guardar la imagen del reproductor: {e}")
+
+            # Coordenadas: las exporta homr como <base>.coords.json
+            saved_coords = None
+            coords_candidates = [
+                _find_recent(".coords.json"),
+                "output_coordinates.json",
+                os.path.join(os.getcwd(), "output_coordinates.json"),
+                os.path.join(APP_PATH, "output_coordinates.json"),
+                os.path.join(XML_PATH, "output_coordinates.json"),
+                os.path.join(os.path.dirname(out_path), "output_coordinates.json"),
+            ]
+            for cand in coords_candidates:
+                if cand and os.path.exists(cand):
+                    try:
+                        os.replace(cand, coords_tmp)
+                        saved_coords = coords_tmp
+                        break
+                    except Exception as e:
+                        eprint(f"No se pudieron guardar las coordenadas: {e}")
+            if saved_coords is None:
+                eprint("AVISO: no se encontraron coordenadas de compases; el "
+                       "reproductor mostrara la partitura sin compases clicables.")
+
+            page_assets.append((saved_png, saved_coords))
+            # ----------------------------------------------------------------
 
             if not verify:
                 os.remove(path)  # remove images
@@ -853,7 +1374,7 @@ class Andromr(MDApp):
                 if ser < 3:
                     text = f"Results are great. The average difference was {ser} with a total of {n_errors} failures. It took {round(time, 2)}s"
                 else:
-                    text = f"Results are bad. The average difference was {ser} with a total of {n_errors} failures. Please report this on Github: github.com/aicelen/Andromr. It took {round(time, 2)}s"
+                    text = f"Results are bad. The average difference was {ser} with a total of {n_errors} failures. Please report this on Github: github.com/liebharc/homr (this is the underlying OMR engine, not this app's own code). It took {round(time, 2)}s"
                 return True, text
 
             except Exception as e:
@@ -880,6 +1401,32 @@ class Andromr(MDApp):
                 new_path = os.path.join(XML_PATH, f"{music_title}.musicxml")
                 if not os.path.exists(new_path):
                     os.rename(out_paths_final[0], new_path)
+                    out_paths_final = [new_path]
+
+            # --- Dejar las imagenes/coordenadas del reproductor en su carpeta
+            # propia (PLAYER_ASSETS/<nombre>/pN.png), NO junto al .musicxml:
+            # la pantalla Home lista el contenido de XML_PATH y cualquier archivo
+            # extra ahi aparece como un documento separado.
+            final_xml = out_paths_final[0]
+            stem = os.path.splitext(os.path.basename(final_xml))[0]
+            dest_dir = os.path.join(PLAYER_ASSETS, stem)
+            try:
+                os.makedirs(dest_dir, exist_ok=True)
+            except Exception as e:
+                eprint(f"No se pudo crear la carpeta del reproductor: {e}")
+
+            for i, (png_tmp, coords_tmp) in enumerate(page_assets, start=1):
+                if png_tmp and os.path.exists(png_tmp):
+                    try:
+                        os.replace(png_tmp, os.path.join(dest_dir, f"p{i}.png"))
+                    except Exception as e:
+                        eprint(f"No se pudo mover la imagen de la pagina {i}: {e}")
+                if coords_tmp and os.path.exists(coords_tmp):
+                    try:
+                        os.replace(coords_tmp, os.path.join(dest_dir, f"p{i}.coords.json"))
+                    except Exception as e:
+                        eprint(f"No se pudieron mover las coords de la pagina {i}: {e}")
+            # ----------------------------------------------------------------
 
             # and go back
             Clock.schedule_once(lambda dt: self.change_screen("landing"))
@@ -951,6 +1498,9 @@ class Andromr(MDApp):
 
         else:
             file_paths = filechooser.open_file(title="Select your document", multiple=True)
+            self.suggested_title = (
+                safe_filename(Path(file_paths[0]).stem) if file_paths else ""
+            )
             Clock.schedule_once(lambda dt: self.change_screen("edit_file"))
             Clock.schedule_once(
                 lambda dt: self.root.get_screen("edit_file")._display_imgs(file_paths), 0
@@ -961,6 +1511,8 @@ class Andromr(MDApp):
             self.pick_file_result(data)
         elif request_code == 43 and result_code == -1 and data:
             file_paths = document_scan_result(data)
+            # Documento escaneado: no hay archivo de origen, se deja el titulo vacio.
+            self.suggested_title = ""
             Clock.schedule_once(lambda dt: self.change_screen("edit_file"))
             Clock.schedule_once(
                 lambda dt: self.root.get_screen("edit_file")._display_imgs(file_paths), 0
@@ -971,32 +1523,78 @@ class Andromr(MDApp):
             )
 
     def pick_file_result(self, data):
+        """
+        Copia y convierte lo que se eligio en el selector de archivos.
+
+        El trabajo pesado (copiar del proveedor de documentos y, sobre todo,
+        rasterizar el PDF) va en un hilo aparte: hecho en el hilo de UI, un PDF
+        de 100 hojas deja la app congelada, sin dibujar ni responder, hasta que
+        termina. Las URIs se leen aca, en el hilo de UI, porque pertenecen al
+        Intent del resultado; a partir de ahi ya no se toca nada de la UI hasta
+        volver por Clock.
+        """
+        uris = []
+        clip = data.getClipData()
+        if clip is not None:
+            for i in range(clip.getItemCount()):
+                uris.append(clip.getItemAt(i).getUri())
+        else:
+            uris.append(data.getData())
+
+        self.show_toast("Cargando documento...")
+        Thread(target=self._convertir_seleccion, args=(uris,), daemon=True).start()
+
+    def _convertir_seleccion(self, uris):
+        """Corre FUERA del hilo de UI (ver pick_file_result)."""
         storage = SharedStorage()
         file_paths = []
+        original_names = []
 
         def add_picked_path(path):
+            # Guardamos el nombre ORIGINAL antes de convertir: si es un PDF, las
+            # imagenes generadas se llaman converted-pdf-<timestamp> y se perderia.
+            original_names.append(Path(path).stem)
             if Path(path).suffix.lower() == ".pdf":
                 timestamp = datetime.now().strftime("%Y-%m-%d-%H-%M-%S-%f")
-                file_paths.extend(pdf_to_img(path, f"converted-pdf-{timestamp}"))
+
+                def avisar(hechas, total):
+                    # Solo de a saltos, para no inundar el hilo de UI con toasts.
+                    if total > 1 and (hechas == 1 or hechas % 10 == 0 or hechas == total):
+                        Clock.schedule_once(
+                            lambda dt: self.show_toast(f"Convirtiendo pagina {hechas} de {total}"),
+                            0,
+                        )
+
+                file_paths.extend(
+                    pdf_to_img(path, f"converted-pdf-{timestamp}", on_progress=avisar)
+                )
             else:
                 file_paths.append(path)
 
-        clip = data.getClipData()
-        if clip is not None:
-            # Multiple files selected
-            for i in range(clip.getItemCount()):
-                uri = clip.getItemAt(i).getUri()
+        try:
+            for uri in uris:
+                if uri is None:
+                    continue
                 path = storage._copy_uri_to_cache(uri)
                 if path:
                     add_picked_path(path)
-        else:
-            # Single file selected
-            uri = data.getData()
-            path = storage._copy_uri_to_cache(uri)
-            if path:
-                add_picked_path(path)
+        except Exception as e:
+            eprint(f"Error preparando los archivos elegidos: {e}")
+            Clock.schedule_once(
+                lambda dt: self.show_info(
+                    text=f"No se pudo abrir el documento: {e}", title="Error"
+                ),
+                0,
+            )
+            return
 
         eprint(f"Picked files: {file_paths}")
+        if not file_paths:
+            Clock.schedule_once(lambda dt: self.show_toast("No se pudo leer el documento"), 0)
+            return
+
+        # El titulo por defecto es el nombre del archivo cargado.
+        self.suggested_title = safe_filename(original_names[0]) if original_names else ""
         Clock.schedule_once(lambda dt: self.change_screen("edit_file"))
         Clock.schedule_once(
             lambda dt: self.root.get_screen("edit_file")._display_imgs(file_paths), 0
@@ -1004,4 +1602,4 @@ class Andromr(MDApp):
 
 
 if __name__ == "__main__":
-    Andromr().run()
+    MUSICOmr().run()

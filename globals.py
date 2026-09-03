@@ -75,7 +75,9 @@ class AppData:
         self.hashes = {
             "segnet_308_int8.zip": "2c7ba2ad87a20f11b5122ce76cb244167ba67c2d0be962ac55f746f6ef03f377",
             "encoder_414_int8.zip": "69e2c54bf46bb8d48ee23bd8e8b90edb0da699c79a3ec118b310177ae6c48332",
-            "decoder_414_int8.zip": "1d0c29a5be7b52a35dc6a1d1d43282e95ce1297e8de656540eecd3ee99201060",
+            # Decoder con LOGITS (del release de homr upstream, no de Andromr):
+            # ver homr/transformer/configs.py y homr/main.py:_MODEL_OVERRIDES.
+            "decoder_414_logits.zip": "b88cb7301eb52bb777bd6f667984de59fc8b29c130f0f40b499256d812c6b68c",
         }
 
         # Load data

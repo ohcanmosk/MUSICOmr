@@ -136,6 +136,17 @@ def merge_xmls(
 
                 if measure.get("number") == "1":
                     preprocess_measure(new_measure, last_parts_attributes[i], debug=debug)
+                    # El primer compas de cada archivo agregado empieza un nuevo
+                    # renglon visual (es la primera linea de una pagina nueva),
+                    # pero homr solo emite <print new-system="yes"> en los saltos
+                    # de linea que el transformer vio DENTRO de una misma pagina.
+                    # Sin esto, el reproductor (que cuenta sistemas contando estas
+                    # marcas para emparejar compases con la imagen) pierde un
+                    # salto de sistema por cada union de paginas.
+                    if measure.find("print") is None or measure.find("print").get(
+                        "new-system"
+                    ) != "yes":
+                        new_measure.insert(0, ET.Element("print", {"new-system": "yes"}))
 
                 part1.append(new_measure)
                 if debug:

@@ -3,23 +3,24 @@
 # It largely follows the syntax of an .ini file.
 # See the end of the file for more details and warnings about common mistakes.
 
-# to modify templates go to andromr\.buildozer\android\platform\python-for-android\pythonforandroid\bootstraps\common\build\templates
+# to modify templates go to .buildozer\android\platform\python-for-android\pythonforandroid\bootstraps\common\build\templates
 # to reduce apk size put:
-# ndk {abiFilters 'arm64-v8a'} 
-# to make gestures work go to andromr\.buildozer\android\platform\python-for-android\pythonforandroid\bootstraps\sdl2\build\templates
-# or go to andromr\.buildozer\android\platform\python-for-android\pythonforandroid\bootstraps\_sdl_common\build\templates
+# ndk {abiFilters 'arm64-v8a'}
+# to make gestures work go to .buildozer\android\platform\python-for-android\pythonforandroid\bootstraps\sdl2\build\templates
+# or go to .buildozer\android\platform\python-for-android\pythonforandroid\bootstraps\_sdl_common\build\templates
 # and set in the AndroidManifest.tmpl android:enableOnBackInvokedCallback="false" under application
 
 [app]
 
 # (str) Title of your application
-title = Andromr
+title = MUSICOmr
 
 # (str) Package name
-package.name = andromr
+package.name = app
 
 # (str) Package domain (needed for android/ios packaging)
-package.domain = com.aicelen
+# applicationId final = com.musicomr.app
+package.domain = com.musicomr
 
 # (str) Source code where the main.py live
 source.dir = .
@@ -42,7 +43,7 @@ source.exclude_dirs = __pycache__, .buildozer, .gradle, .recipes, .ruff_cache, .
 
 # (str) Application versioning (method 1)
 # This needs to consist of 3 number
-version = 1.7.0
+version = 1.8.0
 
 # (str) Application versioning (method 2)
 # version.regex = __version__ = ['"](.*)['"]
@@ -64,7 +65,11 @@ icon.filename = %(source.dir)s/icon.png
 
 # (list) Supported orientations
 # Valid options are: landscape, portrait, portrait-reverse or landscape-reverse
-orientation = portrait
+# "all" = las cuatro posiciones (buildozer lo expande a landscape, portrait,
+# landscape-reverse y portrait-reverse). Va junto con
+# android.manifest.orientation = fullSensor, que es lo que termina escribiendo
+# android:screenOrientation en el manifiesto.
+orientation = all
 
 # (list) List of services to declare
 # This is currently only relevant to Android services.
@@ -109,7 +114,12 @@ fullscreen = 0
 
 # (list) Permissions
 # (See https://python-for-android.readthedocs.io/en/latest/buildoptions.html for all the supported syntaxes and properties)
-android.permissions = INTERNET
+# FOREGROUND_SERVICE* : para seguir transcribiendo cuando la app pasa a segundo
+#   plano (Android 14+ exige ademas el permiso especifico del tipo declarado,
+#   dataSync). POST_NOTIFICATIONS: desde Android 13 la notificacion del servicio
+#   no se muestra sin este permiso (el servicio igual corre, pero conviene
+#   pedirlo para que el usuario vea que hay trabajo en curso).
+android.permissions = INTERNET, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS
 
 # (list) features (adds uses-feature -tags to manifest)
 #android.features = camera2
@@ -162,6 +172,12 @@ android.ndk = 28b
 
 # (str) Extra xml to write directly inside the <manifest><application> tag of AndroidManifest.xml
 # use that parameter to provide a filename from where to load your custom XML arguments:
+#
+# OJO: esta opcion NO sirve para agregar elementos hijos (como <service>). El
+# contenido se inyecta ENTRE LOS ATRIBUTOS de la etiqueta <application ...>
+# (ver la plantilla AndroidManifest.tmpl.xml de p4a, linea "{{
+# args.extra_manifest_application_arguments }}"), asi que un <service> ahi genera
+# XML invalido y el build falla en gradle. Solo admite atributos sueltos.
 #android.extra_manifest_application_arguments = ./src/android/extra_manifest_application_arguments.xml
 
 # (str) Full name including package path of the Java class that implements Python Service
@@ -260,7 +276,10 @@ android.gradle_dependencies = com.google.ai.edge.litert:litert:2.1.4, com.micros
 
 # (str) screenOrientation to set for the main activity.
 # Valid values can be found at https://developer.android.com/guide/topics/manifest/activity-element
-#android.manifest.orientation = fullSensor
+# fullSensor incluye el vertical INVERTIDO (boca abajo), que "sensor" deja
+# afuera en la mayoria de los equipos. Es lo que se escribe tal cual en
+# android:screenOrientation del manifiesto.
+android.manifest.orientation = fullSensor
 
 # (list) Android additional libraries to copy into libs/armeabi
 # android.add_libs_armeabi = libs/android/*.so
@@ -346,7 +365,11 @@ p4a.branch = develop
 # local_recipes = ./python-for-android/pythonforandroid/recipes/peak_finding_utils
 
 # (str) Filename to the hook for p4a
-#p4a.hook =
+# Declara OmrForegroundService en el AndroidManifest despues de que p4a lo
+# genera y antes de que corra gradle. Hace falta un hook porque ninguna opcion
+# de buildozer permite agregar un <service> con foregroundServiceType al
+# <application> sin mandarlo a otro proceso (el detalle esta en p4a_hook.py).
+p4a.hook = ./p4a_hook.py
 
 # (str) Bootstrap to use for android builds
 # Run "buildozer android p4a -- bootstraps" for a list of valid values.

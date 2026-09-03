@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <title>Reproductor OMR</title>
+    <style>
+        html, body { margin: 0; padding: 0; background: #1e1e1e; color: #fff;
+            font-family: 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { padding: 0 12px 24px; }
+
+        /* ---------- Barra fija (siempre visible al hacer scroll) ---------- */
+        #sticky {
+            position: sticky; top: 0; z-index: 100;
+            background: #1e1e1e;
+            padding: 10px 0 8px;
+            box-shadow: 0 6px 12px -6px rgba(0,0,0,.9);
+        }
+        h1 { text-align: center; color: #FF9800; font-size: 1.05em; margin: 4px 0 10px; }
+
+        #toolbar {
+            background: #242424; padding: 10px; border-radius: 8px;
+            display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+            border-left: 4px solid #FF9800;
+        }
+        button {
+            background: #FF9800; color: #1a1a1a; border: none; padding: 10px 12px;
+            border-radius: 6px; font-weight: bold; font-size: .85em; cursor: pointer;
+        }
+        button:disabled { opacity: .5; }
+        button#btn-stop { background: #f44336; color: #fff; }
+        button#btn-close { background: #555; color: #fff; }
+        button.toggle-off { background: #444; color: #bbb; }
+
+        #bpm-row {
+            display: flex; align-items: center; gap: 10px;
+            margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
+        }
+        #bpm-row label { font-weight: bold; font-size: .85em; color: #ccc; }
+        input[type=range] { flex: 1; accent-color: #FF9800; min-width: 80px; }
+        #bpm-num {
+            width: 68px; background: #1a1a1a; color: #FF9800; border: 2px solid #FF9800;
+            border-radius: 6px; padding: 6px; font-size: 1em; font-weight: bold;
+            text-align: center;
+        }
+
+        #instrument-row {
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+            margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
+        }
+        #instrument-row label { font-weight: bold; font-size: .85em; color: #ccc; }
+        #instrument-select {
+            background: #1a1a1a; color: #FF9800; border: 2px solid #FF9800;
+            border-radius: 6px; padding: 6px 8px; font-size: .9em; font-weight: bold;
+        }
+
+        #dashboard { display: flex; gap: 18px; padding: 8px 2px 0; flex-wrap: wrap; }
+        .lbl { color: #888; font-size: .68em; text-transform: uppercase; }
+        .val { font-size: .95em; font-weight: bold; }
+        .hint { color: #999; font-size: .68em; font-style: italic; }
+
+        /* ---------- Partitura ---------- */
+        /* El viewport recorta; el contenido se escala con transform. Asi el zoom
+           no afecta la barra de botones. touch-action:none deja que manejemos los
+           gestos de pellizco nosotros. */
+        /* touch-action: pan-y deja que el navegador haga el scroll vertical normal
+           (sin zoom) y al mismo tiempo NOS entrega los gestos de pellizco. Con
+           'none' se bloqueaba todo y la partitura no se podia recorrer. Cuando hay
+           zoom pasamos a 'none' por JS para poder desplazar en ambos ejes. */
+        #score-viewport { overflow: hidden; margin: 12px auto 0; max-width: 1200px;
+            background: #fff; box-shadow: 0 8px 18px rgba(0,0,0,.5); touch-action: pan-y; }
+        #score-wrapper { position: relative; transform-origin: 0 0; }
+        /* Sin borde a proposito: las lineas de 2px sobre la partitura caian
+           encima de las notas y las plicas y costaba leerla. Queda solo un
+           relleno translucido suave, que ubica el compas sin tapar nada. */
+        .measure-box { position: absolute; border: none; cursor: pointer;
+            box-sizing: border-box; transition: background-color .1s; }
+
+        /* ---------- Grilla ---------- */
+        #grid { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; }
+        .m-cell { min-width: 56px; flex: 0 0 auto; text-align: center; padding: 14px 8px;
+            border-radius: 8px; background: #2d2d2d; border: 2px solid #3d3d3d;
+            cursor: pointer; font-weight: bold; }
+
+        /* ---------- Estados de selección ----------
+           Van separados a proposito: sobre la PARTITURA solo se pinta un
+           relleno de alpha baja (hay que poder leer lo que hay debajo),
+           mientras que en la GRILLA no hay nada abajo y conviene el contraste
+           fuerte con borde. */
+        .measure-box.sel-start   { background: rgba(33,150,243,.20); }
+        .measure-box.in-range    { background: rgba(255,152,0,.16); }
+        .measure-box.sel-end     { background: rgba(255,87,34,.20); }
+        .measure-box.active-play { background: rgba(255,235,59,.34); }
+
+        .m-cell.sel-start   { background: rgba(33,150,243,.35); border-color: #2196F3; }
+        .m-cell.in-range    { background: rgba(255,152,0,.30); border-color: #FF9800; }
+        .m-cell.sel-end     { background: rgba(255,152,0,.45); border-color: #FF5722; }
+        .m-cell.active-play { background: rgba(255,235,59,.55); border-color: #FFEB3B; }
+
+        /* ---------- Compases anulados ----------
+           El doble toque cicla tres estados: normal -> silenciado -> salteado.
+           Van DESPUES de los estados de seleccion para ganar en la cascada
+           aunque el compas este seleccionado o sonando.
+
+              muted   = suena como silencio pero CONSERVA su lugar en el tiempo.
+              skipped = se omite: el compas siguiente suena de inmediato. */
+
+        /* --- Silenciado: cruz suave roja + silencio de redonda --- */
+        .measure-box.muted, .m-cell.muted { background: rgba(244,67,54,.15); }
+        .m-cell.muted { position: relative; border-color: #e57373; }
+        /* Cruz suave, pero del mismo rojo que el resto: en gris tenue no se
+           distinguia sobre la partitura. Es mas fina y clara que la del
+           salteado, que va llena y marcada. */
+        .measure-box.muted::after, .m-cell.muted::after {
+            content: ''; position: absolute; inset: 0; pointer-events: none;
+            background:
+              linear-gradient(to top right, transparent calc(50% - 1.5px),
+                  rgba(211,47,47,.45) calc(50% - 1.5px), rgba(211,47,47,.45) calc(50% + 1.5px),
+                  transparent calc(50% + 1.5px)),
+              linear-gradient(to bottom right, transparent calc(50% - 1.5px),
+                  rgba(211,47,47,.45) calc(50% - 1.5px), rgba(211,47,47,.45) calc(50% + 1.5px),
+                  transparent calc(50% + 1.5px));
+        }
+        /* Silencio de redonda: el bloque colgado de la linea es el simbolo que se
+           usa para callar un compas ENTERO, sea cual sea la metrica. Va como SVG
+           embebido (data:) y no como caracter Unicode porque las fuentes
+           musicales no estan garantizadas en el WebView de Android. Lleva un
+           fondo claro detras para que se lea sobre la partitura. */
+        .measure-box.muted::before, .m-cell.muted::before {
+            content: ''; position: absolute; inset: 0;
+            pointer-events: none; z-index: 2;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 30'%3E%3Crect x='1' y='1' width='46' height='28' rx='6' fill='%23ffdede' fill-opacity='0.95' stroke='%23d32f2f' stroke-width='2'/%3E%3Crect x='9' y='12' width='30' height='2.6' fill='%23c62828'/%3E%3Crect x='16' y='14.6' width='16' height='8.4' fill='%23c62828'/%3E%3C/svg%3E");
+            background-position: center;
+            background-repeat: no-repeat;
+            /* El simbolo se dibuja dentro del compas y NUNCA lo desborda: se
+               toma el menor entre 34px y el 55% del ancho de la caja, asi en un
+               compas angosto se achica solo. La primera declaracion es el
+               respaldo para un WebView viejo que no entienda min(). */
+            background-size: 34px auto;
+            background-size: min(34px, 55%) auto;
+        }
+
+        /* --- Salteado: se omite. Cruz roja marcada, como estaba antes. --- */
+        .measure-box.skipped, .m-cell.skipped { background: rgba(244,67,54,.16); }
+        .m-cell.skipped { position: relative; border-color: #f44336; }
+        .measure-box.skipped::after, .m-cell.skipped::after {
+            content: ''; position: absolute; inset: 0; pointer-events: none;
+            background:
+              linear-gradient(to top right, transparent calc(50% - 1.5px),
+                  rgba(211,47,47,.9) calc(50% - 1.5px), rgba(211,47,47,.9) calc(50% + 1.5px),
+                  transparent calc(50% + 1.5px)),
+              linear-gradient(to bottom right, transparent calc(50% - 1.5px),
+                  rgba(211,47,47,.9) calc(50% - 1.5px), rgba(211,47,47,.9) calc(50% + 1.5px),
+                  transparent calc(50% + 1.5px));
+        }
+
+        #fallback-note { color:#aaa; font-size:.78em; font-style:italic; margin: 10px 0 0; }
+
+        /* ---------- Boton flotante: ocultar/mostrar controles ---------- */
+        /* Vive FUERA de #sticky a proposito: tiene que seguir visible aunque
+           #sticky este oculto, si no no habria forma de volver a mostrarlo. */
+        #btn-toggle-ui {
+            position: fixed; top: 8px; right: 8px; z-index: 300;
+            padding: 8px 10px; border-radius: 50%; opacity: .82;
+            box-shadow: 0 2px 6px rgba(0,0,0,.6);
+        }
+        /* Al ocultar controles quedan solo: Seleccion, Hasta el final, Parar
+           y la barra de BPM, TODO en una sola fila y flotando sobre la
+           partitura (sin fondo). El resto (titulo, loop, cerrar, instrumento,
+           dashboard de rango/notas, linea de diagnostico) se esconde. */
+        body.ui-hidden h1,
+        body.ui-hidden #btn-loop,
+        body.ui-hidden #btn-close,
+        body.ui-hidden #instrument-row,
+        body.ui-hidden #dashboard,
+        body.ui-hidden #diag-line,
+        body.ui-hidden #fallback-note { display: none; }
+
+        /* Una sola fila: la barra de botones y la de BPM pasan a ser dos items
+           de un mismo flex horizontal. padding-right deja libre la esquina
+           donde vive #btn-toggle-ui para que no se solapen. */
+        body.ui-hidden #sticky {
+            box-shadow: none; background: transparent;
+            padding: 6px 52px 6px 0;
+            display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+        }
+        /* Sin fondo ni barra lateral: los botones flotan sobre la partitura. */
+        body.ui-hidden #toolbar {
+            background: transparent; border-left: none; padding: 0;
+            gap: 6px; flex-wrap: nowrap; flex: 0 0 auto;
+        }
+        body.ui-hidden #bpm-row {
+            background: transparent; margin-top: 0; padding: 0;
+            flex: 1 1 auto; min-width: 0; gap: 6px;
+        }
+        /* Solo el icono: se oculta la palabra de cada boton. */
+        body.ui-hidden .btn-txt { display: none; }
+        body.ui-hidden #bpm-row label { display: none; }
+        /* Redondos y con sombra, para que se lean sobre la partitura blanca. */
+        body.ui-hidden #toolbar button {
+            padding: 9px 11px; border-radius: 50%; font-size: 1.05em;
+            box-shadow: 0 2px 6px rgba(0,0,0,.55);
+        }
+        body.ui-hidden #bpm-num {
+            width: 54px; padding: 4px; font-size: .9em;
+            box-shadow: 0 2px 6px rgba(0,0,0,.55);
+        }
+    </style>
+</head>
+<body>
+
+<button id="btn-toggle-ui" title="Ocultar/mostrar controles">🙈</button>
+
+<div id="sticky">
+    <h1>Reproductor de Partitura</h1>
+
+    <div id="toolbar">
+        <button id="btn-play" disabled>▶️<span class="btn-txt"> Selección</span></button>
+        <button id="btn-play-end" disabled>⏭️<span class="btn-txt"> Hasta el final</span></button>
+        <button id="btn-stop">⏹️<span class="btn-txt"> Parar</span></button>
+        <button id="btn-loop" class="toggle-off">🔁 Loop: OFF</button>
+        <button id="btn-close">✕ Cerrar</button>
+    </div>
+
+    <div id="bpm-row">
+        <label for="bpm-num">BPM</label>
+        <input type="number" id="bpm-num" min="30" max="240" step="1" value="100"
+               inputmode="numeric" pattern="[0-9]*">
+        <input type="range" id="bpm" min="30" max="240" value="100">
+    </div>
+
+    <div id="instrument-row">
+        <label for="instrument-select">Instrumento</label>
+        <select id="instrument-select"></select>
+        <span id="instrument-status" class="hint"></span>
+    </div>
+
+    <div id="dashboard">
+        <div>
+            <div class="lbl">Rango</div>
+            <div class="val" id="ui-range">--</div>
+            <div class="hint">1er toque = inicio · 2do toque = fin · 3ro = reinicia</div>
+            <div class="hint">doble toque en un compás: silenciar → saltear → normal</div>
+        </div>
+        <div>
+            <div class="lbl">Notas (inicio)</div>
+            <div class="val" id="ui-notes">--</div>
+        </div>
+    </div>
+</div>
+
+<div id="fallback-note" style="display:none;"></div>
+<div id="score-viewport" style="display:none;"><div id="score-wrapper"></div></div>
+<div id="grid" style="display:none;"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<script src="player_data.js"></script>
+<script>
+// ======================================================================
+// Estado
+// ======================================================================
+let startIdx = null;      // compás de inicio
+let endIdx = null;        // compás de fin (puede ser igual al inicio)
+let selPhase = 0;         // 0 = nada, 1 = inicio puesto, 2 = rango completo
+let allMeasures = [];     // {index, data, els:[...]}  (puede haber 2 elementos: caja + celda)
+let loopEnabled = false;
+let lastPlayed = null;    // para re-programar si cambia el BPM
+let playMode = null;      // 'sel' | 'end' : que boton se uso la ultima vez
+let logicalMap = {};      // measure_index -> logical_data
+
+// Compases anulados con doble toque. El indice NO esta en el mapa cuando el
+// compas es normal; si esta, el valor dice de que forma se anula:
+//
+//   'muted'   -> no suena pero CONSERVA su tiempo (queda como un silencio).
+//   'skipped' -> se omite del todo: el compas siguiente suena de inmediato.
+//
+// Es a proposito solo memoria: la marca dura mientras el reproductor este
+// abierto y se pierde al cerrarlo.
+const measureStates = new Map();
+const ESTADOS = ['muted', 'skipped'];   // orden del ciclo al doble tocar
+
+// Toque a la espera de confirmarse como simple o doble (ver register).
+let dobleToque = null;    // {idx, snap, timer}
+
+// Ventana para distinguir un toque de dos. Hace falta porque el toque simple ya
+// tiene accion (elegir inicio/fin de la seleccion): sin esperar, un doble toque
+// dispararia ademas dos selecciones antes de silenciar.
+const DOUBLE_TAP_MS = 260;
+
+async function loadData() {
+    if (window.SCORE_DATA) return window.SCORE_DATA;
+    const r = await fetch('unified_player_data.json?v=' + Date.now());
+    return await r.json();
+}
+
+function register(index, data, el) {
+    let m = allMeasures.find(x => x.index === index);
+    if (!m) { m = { index, data, els: [] }; allMeasures.push(m); }
+    m.els.push(el);
+
+    // Un toque = seleccionar; dos toques sobre el MISMO compas = cambiar su
+    // estado.
+    //
+    // La seleccion se aplica en el acto (es solo pintar clases) y lo unico que
+    // se posterga es reprogramar el audio, que es lo caro. Antes se retrasaba
+    // TODO el toque DOUBLE_TAP_MS y se sentia lento. Si llega el segundo toque,
+    // se deshace la seleccion del primero con el estado guardado en 'snap'.
+    el.addEventListener('click', () => {
+        if (dobleToque && dobleToque.idx === index) {
+            clearTimeout(dobleToque.timer);
+            restaurarSeleccion(dobleToque.snap);
+            dobleToque = null;
+            cycleMeasureState(index);
+            return;
+        }
+        // Toque sobre otro compas: el anterior ya cuenta como simple, y no hace
+        // falta reprogramar por el porque este toque lo va a hacer igual.
+        if (dobleToque) { clearTimeout(dobleToque.timer); dobleToque = null; }
+
+        const snap = snapSeleccion();
+        handleTap(index);
+        dobleToque = {
+            idx: index,
+            snap: snap,
+            timer: setTimeout(() => { dobleToque = null; reprogramarSiSuena(); }, DOUBLE_TAP_MS),
+        };
+    });
+}
+
+/** Copia del estado de seleccion, para poder deshacer un toque simple. */
+function snapSeleccion() { return { startIdx: startIdx, endIdx: endIdx, selPhase: selPhase }; }
+
+function restaurarSeleccion(s) {
+    startIdx = s.startIdx; endIdx = s.endIdx; selPhase = s.selPhase;
+}
+
+/**
+ * Reprograma la reproduccion en curso. Es la parte cara (recorre todas las
+ * notas del rango y las vuelve a agendar), por eso se llama una sola vez al
+ * final y no en cada toque.
+ */
+function reprogramarSiSuena() {
+    if (Tone.Transport.state === 'started' && playMode) {
+        if (playMode === 'end') playToEnd();
+        else playSelection();
+    }
+}
+
+/**
+ * Cicla el estado del compas: normal -> silenciado -> salteado -> normal.
+ * Lo refleja al instante si algo esta sonando.
+ */
+function cycleMeasureState(idx) {
+    const actual = measureStates.get(idx);
+    const siguiente = ESTADOS[ESTADOS.indexOf(actual) + 1];  // undefined = vuelve a normal
+    if (siguiente) measureStates.set(idx, siguiente);
+    else measureStates.delete(idx);
+    updateVisuals();
+
+    // Las notas se programan por adelantado, asi que para que el cambio tenga
+    // efecto sobre lo que ya esta sonando hay que reprogramar la reproduccion.
+    if (Tone.Transport.state === 'started' && playMode) {
+        if (playMode === 'end') playToEnd();
+        else playSelection();
+    }
+}
+
+// ======================================================================
+// Render: imagen (si existe) y/o grilla
+// ======================================================================
+function renderPages(scoreData) {
+    const wrapper = document.getElementById('score-wrapper');
+    const pages = (scoreData.pages || []).filter(p => p.image);
+    if (!pages.length) return 0;
+
+    document.getElementById('score-viewport').style.display = 'block';
+    wrapper.innerHTML = '';
+    let placed = 0;
+
+    pages.forEach(pageData => {
+        const container = document.createElement('div');
+        container.style.position = 'relative';
+        container.style.marginBottom = '16px';
+
+        const img = document.createElement('img');
+        img.style.width = '100%';
+        img.style.display = 'block';
+
+        img.onload = () => {
+            const vpW = pageData.viewport_width || img.naturalWidth;
+            const vpH = pageData.viewport_height || img.naturalHeight;
+            (pageData.boxes || []).forEach(bx => {
+                const b = bx.bounding_box;
+                if (!b) return;
+                const d = document.createElement('div');
+                d.className = 'measure-box';
+                d.style.left   = (b.x / vpW * 100) + '%';
+                d.style.top    = (b.y / vpH * 100) + '%';
+                d.style.width  = (b.width / vpW * 100) + '%';
+                d.style.height = (b.height / vpH * 100) + '%';
+                d.title = 'Compas ' + bx.measure_index;
+                register(bx.measure_index, logicalMap[bx.measure_index], d);
+                container.appendChild(d);
+            });
+        };
+        img.onerror = () => { note('No se pudo cargar la imagen de una pagina.'); };
+        img.src = pageData.image;
+
+        container.appendChild(img);
+        wrapper.appendChild(container);
+
+        placed += (pageData.boxes || []).length;
+    });
+
+    return placed;
+}
+
+function renderGrid(scoreData) {
+    const grid = document.getElementById('grid');
+    grid.style.display = 'flex';
+    grid.innerHTML = '';
+    (scoreData.measures || []).forEach(m => {
+        const c = document.createElement('div');
+        c.className = 'm-cell';
+        c.innerText = m.measure_index;
+        register(m.measure_index, m.logical_data, c);
+        grid.appendChild(c);
+    });
+}
+
+function note(txt) {
+    const n = document.getElementById('fallback-note');
+    n.style.display = 'block';
+    n.innerText = txt;
+}
+
+// ======================================================================
+// Selección por toques (sin mantener presionado)
+// ======================================================================
+function handleTap(idx) {
+    if (selPhase === 0 || selPhase === 2) {
+        startIdx = idx; endIdx = idx; selPhase = 1;
+    } else {
+        endIdx = idx;
+        if (startIdx > endIdx) { const t = startIdx; startIdx = endIdx; endIdx = t; }
+        selPhase = 2;
+    }
+    updateVisuals();
+    // El audio NO se reprograma aca: lo hace reprogramarSiSuena() cuando se
+    // confirma que el toque era simple (ver register).
+}
+
+function updateVisuals() {
+    // UNA sola pasada por el DOM. Antes eran tres (clearClasses + anulados +
+    // seleccion), o sea el triple de operaciones sobre cada elemento en cada
+    // toque: con 106 compases y dos elementos por compas eso son cientos de
+    // cambios de clase por toque, y se notaba en el telefono.
+    allMeasures.forEach(m => {
+        const estado = measureStates.get(m.index);
+        let sel = '';
+        if (startIdx !== null) {
+            if (m.index === startIdx) sel = 'sel-start';
+            else if (m.index > startIdx && m.index < endIdx) sel = 'in-range';
+            else if (m.index === endIdx && endIdx !== startIdx) sel = 'sel-end';
+        }
+        m.els.forEach(e => {
+            const c = e.classList;
+            c.toggle('sel-start', sel === 'sel-start');
+            c.toggle('in-range', sel === 'in-range');
+            c.toggle('sel-end', sel === 'sel-end');
+            c.toggle('muted', estado === 'muted');
+            c.toggle('skipped', estado === 'skipped');
+            c.remove('active-play');
+        });
+    });
+    if (startIdx === null) return;
+    document.getElementById('ui-range').innerText =
+        (startIdx === endIdx) ? ('M' + startIdx) : ('M' + startIdx + ' → M' + endIdx);
+    const sd = allMeasures.find(m => m.index === startIdx)?.data;
+    const notes = sd?.notes_preview || [];
+    document.getElementById('ui-notes').innerText = notes.length ? notes.join(' - ') : 'Silencio';
+}
+
+// ======================================================================
+// Audio
+// ======================================================================
+const btnPlay = document.getElementById('btn-play');
+const btnPlayEnd = document.getElementById('btn-play-end');
+const btnLoop = document.getElementById('btn-loop');
+const bpmSlider = document.getElementById('bpm');
+const bpmNum = document.getElementById('bpm-num');
+
+// ---------------------------------------------------------------------
+// Instrumentos disponibles.
+// "sampler": muestras de audio reales (requieren descarga por internet la
+//   primera vez que se elige ese instrumento; el navegador las cachea
+//   despues). "synth": sintetizado en el momento por Tone.js, sin ningun
+//   archivo que descargar, asi que funciona incluso sin conexion.
+//
+// Las muestras no-piano vienen de tonejs-instruments (nbrosowsky, samples
+// libres en GitHub Pages). No incluyen un piano "distinto" ni clave/
+// harpsichord real: esa libreria no los tiene, asi que no se ofrecen (mejor
+// no ofrecer una opcion que en realidad no suena a lo que dice).
+// ---------------------------------------------------------------------
+const INSTRUMENTS = {
+    piano: {
+        label: "🎹 Piano",
+        type: "sampler",
+        baseUrl: "https://tonejs.github.io/audio/salamander/",
+        urls: {
+            "A0":"A0.mp3","C1":"C1.mp3","D#1":"Ds1.mp3","F#1":"Fs1.mp3","A1":"A1.mp3",
+            "C2":"C2.mp3","D#2":"Ds2.mp3","F#2":"Fs2.mp3","A2":"A2.mp3",
+            "C3":"C3.mp3","D#3":"Ds3.mp3","F#3":"Fs3.mp3","A3":"A3.mp3",
+            "C4":"C4.mp3","D#4":"Ds4.mp3","F#4":"Fs4.mp3","A4":"A4.mp3",
+            "C5":"C5.mp3","D#5":"Ds5.mp3","F#5":"Fs5.mp3","A5":"A5.mp3",
+            "C6":"C6.mp3","D#6":"Ds6.mp3","F#6":"Fs6.mp3","A6":"A6.mp3",
+            "C7":"C7.mp3","D#7":"Ds7.mp3","F#7":"Fs7.mp3","A7":"A7.mp3","C8":"C8.mp3"
+        }
+    },
+    guitar_acoustic: {
+        label: "🎸 Guitarra acústica",
+        type: "sampler",
+        baseUrl: "https://nbrosowsky.github.io/tonejs-instruments/samples/guitar-acoustic/",
+        urls: {
+            "D#2":"Ds2.mp3","F#2":"Fs2.mp3","A2":"A2.mp3",
+            "C3":"C3.mp3","D#3":"Ds3.mp3","F#3":"Fs3.mp3","A3":"A3.mp3",
+            "C4":"C4.mp3","D#4":"Ds4.mp3","F#4":"Fs4.mp3","A4":"A4.mp3","C5":"C5.mp3"
+        }
+    },
+    guitar_electric: {
+        label: "🎸 Guitarra eléctrica",
+        type: "sampler",
+        baseUrl: "https://nbrosowsky.github.io/tonejs-instruments/samples/guitar-electric/",
+        urls: {
+            "F#2":"Fs2.mp3","A2":"A2.mp3",
+            "C3":"C3.mp3","D#3":"Ds3.mp3","F#3":"Fs3.mp3","A3":"A3.mp3",
+            "C4":"C4.mp3","D#4":"Ds4.mp3","F#4":"Fs4.mp3","A4":"A4.mp3",
+            "C5":"C5.mp3","D#5":"Ds5.mp3","F#5":"Fs5.mp3","A5":"A5.mp3","C6":"C6.mp3"
+        }
+    },
+    bass_electric: {
+        label: "🎸 Bajo eléctrico",
+        type: "sampler",
+        baseUrl: "https://nbrosowsky.github.io/tonejs-instruments/samples/bass-electric/",
+        urls: {
+            "C#1":"Cs1.mp3","E1":"E1.mp3","G1":"G1.mp3","A#1":"As1.mp3",
+            "C#2":"Cs2.mp3","E2":"E2.mp3","G2":"G2.mp3","A#2":"As2.mp3",
+            "C#3":"Cs3.mp3","E3":"E3.mp3","G3":"G3.mp3","A#3":"As3.mp3",
+            "C#4":"Cs4.mp3","E4":"E4.mp3","G4":"G4.mp3","A#4":"As4.mp3","C#5":"Cs5.mp3"
+        }
+    },
+    organ: {
+        label: "🎺 Órgano",
+        type: "sampler",
+        baseUrl: "https://nbrosowsky.github.io/tonejs-instruments/samples/organ/",
+        urls: {
+            "C1":"C1.mp3","D#1":"Ds1.mp3","F#1":"Fs1.mp3","A1":"A1.mp3",
+            "C2":"C2.mp3","D#2":"Ds2.mp3","F#2":"Fs2.mp3","A2":"A2.mp3",
+            "C3":"C3.mp3","D#3":"Ds3.mp3","F#3":"Fs3.mp3","A3":"A3.mp3",
+            "C4":"C4.mp3","D#4":"Ds4.mp3","F#4":"Fs4.mp3","A4":"A4.mp3",
+            "C5":"C5.mp3","D#5":"Ds5.mp3","F#5":"Fs5.mp3","A5":"A5.mp3","C6":"C6.mp3"
+        }
+    },
+    synth: {
+        label: "🎛️ Sintetizador",
+        type: "synth"
+    }
+};
+const DEFAULT_INSTRUMENT = "piano";
+
+let synth = null;              // instrumento activo (Tone.Sampler o Tone.PolySynth)
+let instrumentReady = false;   // false mientras se cargan las muestras del instrumento activo
+let currentInstrumentKey = null;
+
+const instrumentSelect = document.getElementById('instrument-select');
+const instrumentStatus = document.getElementById('instrument-status');
+
+Object.keys(INSTRUMENTS).forEach(key => {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.innerText = INSTRUMENTS[key].label;
+    instrumentSelect.appendChild(opt);
+});
+
+function setPlayButtonsEnabled(enabled) {
+    btnPlay.disabled = !enabled;
+    btnPlayEnd.disabled = !enabled;
+}
+
+function loadInstrument(key) {
+    const cfg = INSTRUMENTS[key] || INSTRUMENTS[DEFAULT_INSTRUMENT];
+    currentInstrumentKey = key;
+    instrumentSelect.value = key;
+
+    // Si habia algo sonando con el instrumento anterior, lo cortamos: las
+    // notas ya programadas quedaron atadas a la variable `synth` y sonarian
+    // con el instrumento nuevo (o con uno todavia sin cargar) si las
+    // dejamos seguir.
+    try { Tone.Transport.stop(); Tone.Transport.cancel(); } catch (e) {}
+    allMeasures.forEach(m => m.els.forEach(e => e.classList.remove('active-play')));
+    playMode = null;
+
+    if (synth) { try { synth.dispose(); } catch (e) {} }
+
+    instrumentReady = false;
+    setPlayButtonsEnabled(false);
+    instrumentStatus.innerText = (cfg.type === 'sampler') ? 'Cargando sonido…' : '';
+
+    if (cfg.type === 'synth') {
+        synth = new Tone.PolySynth(Tone.Synth, {
+            maxPolyphony: 64,
+            envelope: { attack: 0.005, decay: 0.25, sustain: 0.35, release: 1 }
+        }).toDestination();
+        instrumentReady = true;
+        setPlayButtonsEnabled(true);
+        return;
+    }
+
+    synth = new Tone.Sampler({
+        urls: cfg.urls,
+        release: 1,
+        baseUrl: cfg.baseUrl
+    }).toDestination();
+    synth.maxPolyphony = 64;
+
+    Tone.loaded().then(() => {
+        // El usuario pudo haber cambiado de instrumento mientras esto cargaba.
+        if (currentInstrumentKey !== key) return;
+        instrumentReady = true;
+        instrumentStatus.innerText = '';
+        setPlayButtonsEnabled(true);
+    });
+}
+
+instrumentSelect.addEventListener('change', (e) => {
+    const key = e.target.value;
+    try { localStorage.setItem('omr_instrument', key); } catch (e) {}
+    loadInstrument(key);
+});
+
+let storedInstrument = DEFAULT_INSTRUMENT;
+try {
+    const saved = localStorage.getItem('omr_instrument');
+    if (saved && INSTRUMENTS[saved]) storedInstrument = saved;
+} catch (e) {}
+loadInstrument(storedInstrument);
+
+// --- BPM: slider + campo numérico sincronizados ---
+function setBpm(v) {
+    v = Math.max(30, Math.min(240, parseInt(v, 10) || 100));
+    bpmSlider.value = v;
+    bpmNum.value = v;
+    Tone.Transport.bpm.value = v;
+    // Si está sonando, re-programamos para que el cambio se aplique al toque.
+    if (lastPlayed && Tone.Transport.state === 'started') playMeasures(lastPlayed);
+}
+bpmSlider.addEventListener('input', e => setBpm(e.target.value));
+bpmNum.addEventListener('change', e => setBpm(e.target.value));
+bpmNum.addEventListener('focus', e => e.target.select());
+
+// --- Loop on/off ---
+btnLoop.addEventListener('click', () => {
+    loopEnabled = !loopEnabled;
+    btnLoop.innerText = loopEnabled ? "🔁 Loop: ON" : "🔁 Loop: OFF";
+    btnLoop.classList.toggle('toggle-off', !loopEnabled);
+    Tone.Transport.loop = loopEnabled;
+});
+
+function measuresBetween(a, b) {
+    return allMeasures
+        .filter(m => m.index >= a && m.index <= b)
+        .sort((x, y) => x.index - y.index);
+}
+
+async function playMeasures(list) {
+    if (!list.length) return;
+    lastPlayed = list;
+
+    await Tone.start();
+    Tone.Transport.stop();
+    Tone.Transport.cancel();
+    Tone.Transport.position = 0;
+
+    const secPerQuarter = 60 / Tone.Transport.bpm.value;
+    let timeOffset = 0;
+
+    list.forEach(measure => {
+        const nd = measure.data.notes_detail || [];
+
+        Tone.Transport.schedule((time) => {
+            Tone.Draw.schedule(() => {
+                allMeasures.forEach(m => m.els.forEach(e => e.classList.remove('active-play')));
+                measure.els.forEach(e => e.classList.add('active-play'));
+            }, time);
+        }, timeOffset);
+
+        const estado = measureStates.get(measure.index);
+
+        // Salteado: se sale ANTES de programar nada y antes de sumar su
+        // duracion, asi el compas siguiente arranca de inmediato. Es la
+        // diferencia con 'muted', que si suma su tiempo mas abajo.
+        if (estado === 'skipped') return;
+
+        // Silenciado: se saltean las notas pero NO el tiempo, asi el resto de la
+        // pieza sigue cayendo donde corresponde y el compas queda como un silencio.
+        const silenciado = estado === 'muted';
+
+        const groups = {};
+        nd.forEach(n => {
+            if (!silenciado && n.pitch !== "rest" && !n.tie_stop) {
+                const start = n.time_quarters * secPerQuarter;
+                const dur = n.dur_quarters * secPerQuarter;
+                const key = start.toFixed(4);
+                if (!groups[key]) groups[key] = { start, pitches: [], durs: [] };
+                groups[key].pitches.push(n.pitch);
+                groups[key].durs.push(dur);
+            }
+        });
+
+        for (const key in groups) {
+            const g = groups[key];
+            Tone.Transport.schedule((time) => {
+                for (let k = 0; k < g.pitches.length; k++)
+                    synth.triggerAttackRelease(g.pitches[k], g.durs[k], time);
+            }, timeOffset + g.start);
+        }
+
+        let mdur = measure.data.measure_duration_quarters;
+        if (!mdur || mdur <= 0) {
+            mdur = 0;
+            nd.forEach(n => { const e = n.time_quarters + n.dur_quarters; if (e > mdur) mdur = e; });
+            if (mdur <= 0) mdur = 2;
+        }
+        timeOffset += mdur * secPerQuarter;
+    });
+
+    // Si TODO lo seleccionado quedo salteado no hay nada que reproducir. Hay que
+    // cortar aca: con loopEnd = 0 y el loop activo, el Transport quedaria
+    // girando en vacio a toda velocidad.
+    if (timeOffset <= 0) return;
+
+    // Loop infinito de lo seleccionado, o una sola vez.
+    Tone.Transport.loopStart = 0;
+    Tone.Transport.loopEnd = timeOffset;
+    Tone.Transport.loop = loopEnabled;
+
+    if (!loopEnabled) {
+        Tone.Transport.scheduleOnce((time) => {
+            Tone.Draw.schedule(() => {
+                Tone.Transport.stop();
+                allMeasures.forEach(m => m.els.forEach(e => e.classList.remove('active-play')));
+            }, time);
+        }, timeOffset + 0.05);
+    }
+
+    Tone.Transport.start();
+}
+
+// playSelection/playToEnd son las mismas acciones de los botones "Selección" y
+// "Hasta el final", pero como funciones con nombre: asi handleTap() (arriba)
+// puede llamarlas para continuar la reproduccion cuando se toca OTRO compas
+// mientras algo esta sonando, sin tener que volver a tocar el boton.
+//
+// Si no hay ningun compas seleccionado (startIdx === null), reproducen la
+// pieza completa desde el principio en vez de no hacer nada.
+function playSelection() {
+    playMode = 'sel';
+    if (startIdx === null) {
+        const first = Math.min(...allMeasures.map(m => m.index));
+        const last = Math.max(...allMeasures.map(m => m.index));
+        playMeasures(measuresBetween(first, last));
+        return;
+    }
+    playMeasures(measuresBetween(startIdx, endIdx));
+}
+
+function playToEnd() {
+    playMode = 'end';
+    const last = Math.max(...allMeasures.map(m => m.index));
+    if (startIdx === null) {
+        const first = Math.min(...allMeasures.map(m => m.index));
+        playMeasures(measuresBetween(first, last));
+        return;
+    }
+    playMeasures(measuresBetween(startIdx, last));
+}
+
+btnPlay.addEventListener('click', playSelection);
+btnPlayEnd.addEventListener('click', playToEnd);
+
+document.getElementById('btn-stop').addEventListener('click', () => {
+    playMode = null;
+    Tone.Transport.stop();
+    Tone.Transport.loop = false;
+    allMeasures.forEach(m => m.els.forEach(e => e.classList.remove('active-play')));
+});
+
+// El botón Cerrar marca el título; Python lee webview.getTitle() y saca el WebView.
+document.getElementById('btn-close').addEventListener('click', () => {
+    try { Tone.Transport.stop(); } catch (e) {}
+    document.title = "__CLOSE__";
+});
+
+// Ocultar/mostrar controles: deja limpia solo la partitura para leerla mejor.
+document.getElementById('btn-toggle-ui').addEventListener('click', (e) => {
+    const hidden = document.body.classList.toggle('ui-hidden');
+    e.target.innerText = hidden ? '👁️' : '🙈';
+});
+
+// ======================================================================
+// Zoom y paneo con los dedos sobre la partitura
+// ======================================================================
+const viewport = document.getElementById('score-viewport');
+const content = document.getElementById('score-wrapper');
+let zoom = 1, panX = 0, panY = 0;
+let pinchStartDist = 0, pinchStartZoom = 1;
+let panStart = null, movedWhileTouching = false;
+
+function applyTransform() {
+    content.style.transform =
+        'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
+    // Sin zoom: el navegador maneja el scroll vertical de la pagina.
+    // Con zoom: lo manejamos nosotros para poder desplazar en ambos ejes.
+    viewport.style.touchAction = (zoom > 1) ? 'none' : 'pan-y';
+    // El alto del viewport acompania el zoom para que no queden huecos ni cortes.
+    if (content.firstChild) {
+        viewport.style.height = (content.scrollHeight * zoom + panY) + 'px';
+    }
+}
+
+function setZoom(z, cx, cy) {
+    const prev = zoom;
+    zoom = Math.max(1, Math.min(6, z));
+    // Zoom centrado en el punto tocado
+    if (cx !== undefined) {
+        const rect = viewport.getBoundingClientRect();
+        const px = cx - rect.left, py = cy - rect.top;
+        panX = px - (px - panX) * (zoom / prev);
+        panY = py - (py - panY) * (zoom / prev);
+    }
+    if (zoom === 1) { panX = 0; panY = 0; }
+    clampPan();
+    applyTransform();
+}
+
+function clampPan() {
+    if (zoom <= 1) { panX = 0; panY = 0; return; }
+    const w = viewport.clientWidth;
+    const minX = w - content.scrollWidth * zoom;
+    if (panX > 0) panX = 0;
+    if (panX < minX) panX = minX;
+    if (panY > 0) panY = 0;
+}
+
+function dist(t1, t2) {
+    const dx = t1.clientX - t2.clientX, dy = t1.clientY - t2.clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+}
+
+viewport.addEventListener('touchstart', (e) => {
+    movedWhileTouching = false;
+    if (e.touches.length === 2) {
+        pinchStartDist = dist(e.touches[0], e.touches[1]);
+        pinchStartZoom = zoom;
+        e.preventDefault();
+    } else if (e.touches.length === 1 && zoom > 1) {
+        panStart = { x: e.touches[0].clientX - panX, y: e.touches[0].clientY - panY };
+    }
+}, { passive: false });
+
+viewport.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+        const d = dist(e.touches[0], e.touches[1]);
+        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        setZoom(pinchStartZoom * (d / pinchStartDist), cx, cy);
+        movedWhileTouching = true;
+        e.preventDefault();
+    } else if (e.touches.length === 1 && panStart && zoom > 1) {
+        panX = e.touches[0].clientX - panStart.x;
+        panY = e.touches[0].clientY - panStart.y;
+        clampPan();
+        applyTransform();
+        movedWhileTouching = true;
+        e.preventDefault();
+    }
+}, { passive: false });
+
+viewport.addEventListener('touchend', () => {
+    pinchStartDist = 0;
+    panStart = null;
+}, { passive: true });
+
+// Si el dedo se movio (zoom/paneo) no queremos que cuente como toque de compas.
+viewport.addEventListener('click', (e) => {
+    if (movedWhileTouching) { e.stopPropagation(); movedWhileTouching = false; }
+}, true);
+
+// Doble click/tap en una zona de la partitura SIN compas (el target no es una
+// .measure-box) borra la seleccion actual.
+viewport.addEventListener('dblclick', (e) => {
+    if (e.target.closest && e.target.closest('.measure-box')) return;
+    startIdx = null; endIdx = null; selPhase = 0;
+    updateVisuals();
+});
+
+// ======================================================================
+// Init
+// ======================================================================
+loadData().then(scoreData => {
+    (scoreData.measures || []).forEach(m => { logicalMap[m.measure_index] = m.logical_data; });
+
+    const total = (scoreData.measures || []).length;
+    const placed = renderPages(scoreData);   // dibuja las paginas que tengan imagen
+
+    // Linea de diagnostico: cuantos compases detecto la imagen vs cuantos tiene el
+    // MusicXML, y que version de la geometria genero las coordenadas. Sirve para
+    // saber de un vistazo si hay que reprocesar la partitura.
+    const d = scoreData.diag;
+    if (d) {
+        const el = document.createElement('div');
+        el.id = 'diag-line';
+        el.style.cssText = 'color:#777;font-size:.68em;margin:6px 0;';
+        el.innerText = 'imagen: ' + d.detectados + ' · musicxml: ' + d.en_xml
+                     + ' · sistemas: ' + (d.sistemas || '?')
+                     + (d.huerfanos ? ' · huerfanos: ' + d.huerfanos : '')
+                     + ' · ' + (d.modo || '?') + ' · ' + d.geom;
+        document.getElementById('sticky').appendChild(el);
+    }
+
+    // Si no todos los compases quedaron ubicados sobre la imagen, mostramos ademas
+    // la grilla para poder seleccionarlos igual. register() une ambos elementos
+    // bajo el mismo compas, asi que el resaltado funciona en los dos lugares.
+    if (placed < total) {
+        renderGrid(scoreData);
+        if (placed === 0 && !(scoreData.pages || []).some(p => p.image)) {
+            note('Este archivo no tiene imagen de partitura guardada: usa las celdas.');
+        } else if (placed === 0) {
+            note('Se muestra la partitura, pero sin coordenadas de compases: usa las celdas.');
+        } else {
+            note('Algunos compases no tienen posicion en la imagen: usa las celdas para esos.');
+        }
+    }
+}).catch(err => {
+    document.getElementById('ui-notes').innerText = '❌ Error cargando datos';
+    console.error(err);
+});
+</script>
+</body>
+</html>

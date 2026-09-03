@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reproductor OMR Interactivo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e1e1e;
+            color: #ffffff;
+            padding: 20px;
+            margin: 0;
+        }
+        
+        h1 { text-align: center; color: #4CAF50; margin-bottom: 10px; }
+
+        #ui-container {
+            max-width: 900px;
+            margin: 0 auto 20px auto;
+            background: #2d2d2d;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border-left: 5px solid #4CAF50;
+            overflow: hidden;
+        }
+
+        #toolbar {
+            background: #242424;
+            padding: 15px 25px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            border-bottom: 1px solid #3d3d3d;
+        }
+
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.9em;
+            transition: background 0.2s;
+        }
+
+        button:hover { background: #45a049; }
+        button#btn-stop { background: #f44336; }
+        button#btn-stop:hover { background: #d32f2f; }
+
+        .tempo-control {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: bold;
+        }
+
+        #dashboard {
+            padding: 15px 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .data-label { color: #888; font-size: 0.85em; text-transform: uppercase; margin-bottom: 5px; }
+        .data-value { font-size: 1.1em; font-weight: bold; color: #fff; }
+        .help-text { color: #aaa; font-size: 0.85em; font-style: italic; margin-top: 5px; }
+
+        #score-wrapper {
+            position: relative;
+            display: block;
+            margin: 0 auto;
+            max-width: 1200px;
+            background: #fff;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+        }
+
+        .measure-box {
+            position: absolute;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: background-color 0.1s ease, border-color 0.1s ease;
+            box-sizing: border-box;
+        }
+
+        .measure-box:hover {
+            background-color: rgba(76, 175, 80, 0.2);
+            border-color: rgba(76, 175, 80, 0.6);
+        }
+
+        .measure-box.in-range {
+            background-color: rgba(33, 150, 243, 0.2);
+            border-color: rgba(33, 150, 243, 0.8);
+            z-index: 5;
+        }
+
+        .measure-box.active-play {
+            background-color: rgba(255, 193, 7, 0.4);
+            border-color: rgba(255, 193, 7, 1);
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Visor Interactivo de Partituras</h1>
+
+    <div id="ui-container">
+        <div id="toolbar">
+            <button id="btn-loop">▶️ Reproducir Selección</button>
+            <button id="btn-stop">⏹️ Parar</button>
+            
+            <div class="tempo-control">
+                <label for="bpm-slider">BPM:</label>
+                <input type="range" id="bpm-slider" min="40" max="240" value="120">
+                <span id="bpm-val">120</span>
+            </div>
+        </div>
+
+        <div id="dashboard">
+            <div>
+                <div class="data-label">Rango Seleccionado</div>
+                <div class="data-value" id="ui-measure">--</div>
+                <div class="help-text">Clic = Seleccionar | Shift + Clic = Expandir rango</div>
+            </div>
+            <div>
+                <div class="data-label">Notas Detectadas (Inicio)</div>
+                <div class="data-value" id="ui-notes">--</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="score-wrapper"></div>
+
+    <!-- 1. ACÁ IMPORTAMOS TONE.JS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <script>
+        let startMeasureIndex = null;
+        let endMeasureIndex = null;
+        let allMeasures = []; 
+
+        async function loadOMRData() {
+            try {
+                const response = await fetch('unified_player_data.json?v=' + new Date().getTime());
+                const scoreData = await response.json();
+                renderHitboxes(scoreData);
+            } catch (error) {
+                console.error("Error al cargar el JSON unificado:", error);
+                document.getElementById('ui-notes').innerText = "❌ Error al cargar JSON";
+            }
+        }
+
+        function renderHitboxes(scoreData) {
+            const wrapper = document.getElementById('score-wrapper');
+            wrapper.innerHTML = ''; 
+
+            scoreData.pages.forEach((pageData, index) => {
+                const pageContainer = document.createElement('div');
+                pageContainer.className = 'page-container';
+                pageContainer.style.position = 'relative';
+                pageContainer.style.marginBottom = '30px'; 
+                
+                const img = document.createElement('img');
+                img.style.width = '100%';
+                img.style.display = 'block';
+
+                img.onload = () => {
+                    const vpWidth = pageData.viewport_width || img.naturalWidth;
+                    const vpHeight = pageData.viewport_height || img.naturalHeight;
+
+                    pageData.measures.forEach(measure => {
+                        const box = measure.bounding_box;
+                        
+                        const leftPercent = (box.x / vpWidth) * 100;
+                        const topPercent = (box.y / vpHeight) * 100;
+                        const widthPercent = (box.width / vpWidth) * 100;
+                        const heightPercent = (box.height / vpHeight) * 100;
+
+                        const hitDiv = document.createElement('div');
+                        hitDiv.className = 'measure-box';
+                        hitDiv.style.zIndex = '2'; 
+                        hitDiv.style.left = `${leftPercent}%`;
+                        hitDiv.style.top = `${topPercent}%`;
+                        hitDiv.style.width = `${widthPercent}%`;
+                        hitDiv.style.height = `${heightPercent}%`;
+                        hitDiv.title = `Compás ${measure.measure_index}`;
+
+                        allMeasures.push({
+                            index: measure.measure_index,
+                            data: measure.logical_data,
+                            domElement: hitDiv
+                        });
+
+                        hitDiv.addEventListener('click', (e) => {
+                            handleMeasureClick(measure.measure_index, e.shiftKey);
+                        });
+
+                        pageContainer.appendChild(hitDiv);
+                    });
+                };
+
+                img.onerror = () => {
+                    console.error("❌ ERROR: No se encontró la imagen");
+                };
+
+                // Fijado en entertainer.png para tu prueba actual
+                img.src = 'entertainer.png';
+                
+                pageContainer.appendChild(img);
+                wrapper.appendChild(pageContainer);
+            });
+        }
+
+        function handleMeasureClick(clickedIndex, isShiftPressed) {
+            if (isShiftPressed && startMeasureIndex !== null) {
+                endMeasureIndex = clickedIndex;
+                if (startMeasureIndex > endMeasureIndex) {
+                    let temp = startMeasureIndex;
+                    startMeasureIndex = endMeasureIndex;
+                    endMeasureIndex = temp;
+                }
+            } else {
+                startMeasureIndex = clickedIndex;
+                endMeasureIndex = clickedIndex;
+            }
+            updateUIVisuals();
+        }
+
+        function updateUIVisuals() {
+            allMeasures.forEach(m => {
+                m.domElement.classList.remove('in-range');
+                m.domElement.classList.remove('active-play');
+            });
+
+            if (startMeasureIndex === null) return;
+
+            allMeasures.forEach(m => {
+                if (m.index >= startMeasureIndex && m.index <= endMeasureIndex) {
+                    m.domElement.classList.add('in-range');
+                }
+            });
+
+            const rangeText = startMeasureIndex === endMeasureIndex 
+                ? `M${startMeasureIndex}` 
+                : `M${startMeasureIndex} - M${endMeasureIndex}`;
+            
+            document.getElementById('ui-measure').innerText = rangeText;
+
+            const startData = allMeasures.find(m => m.index === startMeasureIndex)?.data;
+            const notes = startData?.notes_preview || [];
+            document.getElementById('ui-notes').innerText = notes.length > 0 ? notes.join(" - ") : "Silencio";
+        }
+
+        // ==========================================
+        // 2. CONTROLES DE INTERFAZ Y AUDIO (TONE.JS)
+        // ==========================================
+        const bpmSlider = document.getElementById('bpm-slider');
+        const bpmVal = document.getElementById('bpm-val');
+        const btnLoop = document.getElementById('btn-loop');
+        
+        // --- NUEVO: Cargamos un Piano de Cola Real (Salamander Grand Piano) ---
+        btnLoop.innerText = "⏳ Cargando Piano...";
+        btnLoop.disabled = true; // Bloqueamos el botón hasta que descargue los audios
+
+        const synth = new Tone.Sampler({
+            urls: {
+                "A0": "A0.mp3", "C1": "C1.mp3", "D#1": "Ds1.mp3", "F#1": "Fs1.mp3", "A1": "A1.mp3",
+                "C2": "C2.mp3", "D#2": "Ds2.mp3", "F#2": "Fs2.mp3", "A2": "A2.mp3",
+                "C3": "C3.mp3", "D#3": "Ds3.mp3", "F#3": "Fs3.mp3", "A3": "A3.mp3",
+                "C4": "C4.mp3", "D#4": "Ds4.mp3", "F#4": "Fs4.mp3", "A4": "A4.mp3",
+                "C5": "C5.mp3", "D#5": "Ds5.mp3", "F#5": "Fs5.mp3", "A5": "A5.mp3",
+                "C6": "C6.mp3", "D#6": "Ds6.mp3", "F#6": "Fs6.mp3", "A6": "A6.mp3",
+                "C7": "C7.mp3", "D#7": "Ds7.mp3", "F#7": "Fs7.mp3", "A7": "A7.mp3",
+                "C8": "C8.mp3"
+            },
+            release: 1,
+            baseUrl: "https://tonejs.github.io/audio/salamander/"
+        }).toDestination();
+        // Subimos el límite de voces: con acordes densos (varias notas simultáneas
+        // en ambas manos) el valor por defecto puede quedarse corto y "comerse" notas.
+        synth.maxPolyphony = 64;
+
+        // Cuando termina de descargar el piano, habilitamos el play
+        Tone.loaded().then(() => {
+            btnLoop.innerText = "▶️ Reproducir Selección";
+            btnLoop.disabled = false;
+        });
+        // ----------------------------------------------------------------------
+
+        bpmSlider.addEventListener('input', (e) => {
+            bpmVal.innerText = e.target.value;
+            Tone.Transport.bpm.value = e.target.value; 
+        });
+
+        document.getElementById('btn-loop').addEventListener('click', async () => {
+            if (startMeasureIndex === null) {
+                alert("Primero hacé clic en un compás para seleccionar qué reproducir.");
+                return;
+            }
+
+            await Tone.start();
+            Tone.Transport.stop();
+            Tone.Transport.cancel(); 
+
+            const selectedMeasures = allMeasures.filter(m => 
+                m.index >= startMeasureIndex && m.index <= endMeasureIndex
+            );
+
+            // CONVERSIÓN DE TIEMPO CORRECTA:
+            // Los datos vienen en "negras" (quarters). Tone.js NO tiene una unidad "q":
+            // cualquier string tipo "0.25q" que se le pase a Tone.Time() no matchea
+            // ninguna expresión y termina cayendo en parseFloat(), que devuelve el
+            // número crudo como SEGUNDOS (0.25q -> 0.25 seg), ignorando el tempo por
+            // completo. Por eso antes todo sonaba a destiempo y el BPM no hacía nada.
+            // La conversión real es: segundos = negras * (60 / BPM).
+            const bpm = Tone.Transport.bpm.value;
+            const secPerQuarter = 60 / bpm;
+
+            let timeOffset = 0; 
+
+            selectedMeasures.forEach(measure => {
+                const notesDetail = measure.data.notes_detail || [];
+                
+                Tone.Transport.schedule((time) => {
+                    Tone.Draw.schedule(() => {
+                        allMeasures.forEach(m => m.domElement.classList.remove('active-play'));
+                        measure.domElement.classList.add('active-play');
+                    }, time);
+                }, timeOffset);
+
+                let measureDurationQuarters = 0;
+                let timeDurMap = {};
+
+                notesDetail.forEach(n => {
+                    if (n.pitch !== "rest" && !n.tie_stop) {
+                        let startTimeSec = n.time_quarters * secPerQuarter;
+                        let durSec = n.dur_quarters * secPerQuarter;
+                        
+                        // Agrupamos por tiempo de inicio: todas las notas que empiezan
+                        // en el mismo instante forman un acorde y se disparan juntas.
+                        // (Antes la clave incluía la duración, así que dos notas que
+                        // arrancaban juntas pero con distinta figura no se agrupaban.)
+                        let key = startTimeSec.toFixed(4);
+                        if (!timeDurMap[key]) {
+                            timeDurMap[key] = { start: startTimeSec, pitches: [], durs: [] };
+                        }
+                        timeDurMap[key].pitches.push(n.pitch);
+                        timeDurMap[key].durs.push(durSec);
+                    }
+                });
+
+                for (let key in timeDurMap) {
+                    let group = timeDurMap[key];
+                    // Programamos el acorde en su posición ABSOLUTA dentro del Transport
+                    // (offset del compás + inicio de la nota) y lo disparamos en el
+                    // 'time' EXACTO que entrega Tone. Cada nota del acorde conserva su
+                    // propia duración (por eso pasamos el array de duraciones).
+                    Tone.Transport.schedule((time) => {
+                        for (let k = 0; k < group.pitches.length; k++) {
+                            synth.triggerAttackRelease(group.pitches[k], group.durs[k], time);
+                        }
+                    }, timeOffset + group.start);
+                }
+
+                // La longitud del compás la fija el mapper (measure_duration_quarters):
+                // NO se calcula desde el final de las notas, porque una nota ligada que
+                // cruza la barra tiene una duración mayor que el compás y, si se usara
+                // como avance, empujaría de más el compás siguiente.
+                measureDurationQuarters = measure.data.measure_duration_quarters;
+                if (!measureDurationQuarters || measureDurationQuarters <= 0) {
+                    // Respaldo por si el JSON es viejo y no trae el campo.
+                    notesDetail.forEach(n => {
+                        let end = n.time_quarters + n.dur_quarters;
+                        if (end > measureDurationQuarters) measureDurationQuarters = end;
+                    });
+                    if (measureDurationQuarters <= 0) measureDurationQuarters = 2;
+                }
+                timeOffset += measureDurationQuarters * secPerQuarter; 
+            });
+
+            Tone.Transport.start();
+        });
+
+        document.getElementById('btn-stop').addEventListener('click', () => {
+            Tone.Transport.stop();
+            allMeasures.forEach(m => m.domElement.classList.remove('active-play'));
+        });
+
+        window.addEventListener('DOMContentLoaded', loadOMRData);
+    </script>
+</body>
+</html>

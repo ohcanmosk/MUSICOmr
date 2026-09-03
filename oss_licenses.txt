@@ -1,10 +1,19 @@
-Andromr uses Open-Source-Software.
+MUSICOmr uses Open-Source-Software.
+
+MUSICOmr is a fork of Andromr (aicelen, github.com/aicelen/Andromr, AGPL 3.0),
+which itself is built on homr (see below). This fork adds an in-app score
+player (audio playback synced to page highlighting) and a classical-CV
+fallback measure detector on top of upstream Andromr/homr. The list below
+covers everything used by upstream Andromr plus what this fork added.
 
 GitHub projects:
+- aicelen/Andromr: AGPL 3.0 (this project is a fork of it)
 - liebharc/homr: AGPL 3.0
 - papoteur-mga/relieur: Apache 2.0
 - teticio/kivy-tensorflow-helloworld: MIT
 - Android-for-Python/androidstorage4kivy: MIT
+- aicelen/peak-finding-utils: no explicit license file upstream (used as a
+  python-for-android build recipe, inherited from upstream Andromr)
 
 Libaries:
 - numpy: Custom
@@ -18,3 +27,13 @@ Base App:
 - KivyMD: MIT
 - Buildozer: MIT
 - Pyjnius: MIT
+
+Score player (added by this fork):
+- Tone.js (Tonejs/Tone.js): MIT. Loaded from cdnjs.cloudflare.com at runtime.
+- Salamander Grand Piano samples by Alexander Holm: CC BY 3.0. Loaded from
+  tonejs.github.io/audio/salamander/ at runtime.
+- tonejs-instruments samples (nbrosowsky/tonejs-instruments), used for the
+  guitar/bass/organ instrument options: code MIT, samples CC BY 3.0. Loaded
+  from nbrosowsky.github.io/tonejs-instruments/ at runtime.
+  Both the piano and the extra instruments are downloaded on demand over
+  the network the first time each one is selected, not bundled in the APK.

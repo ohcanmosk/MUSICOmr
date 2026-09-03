@@ -4,6 +4,7 @@
 /.venv/
 /.torch2tflite/
 /.vscode/
+/.idea/
 /bin/
 /opencv/
 build/
@@ -13,6 +14,18 @@ build/
 /private/
 /.ruff_cache/
 /.pytest_cache/
+.ai_docs/
+
+# exports de diagnostico del dispositivo y partituras de prueba
+# (imagenes de paginas, coords.json y logs de escaneos reales; pesan mucho
+# y son especificos de cada corrida, no del proyecto)
+/FB/
+/PartiturasyDocs/
+
+# salidas generadas por corridas de desarrollo
+/output_datos.json
+/spatial_measures.json
+/unified_player_data.json
 
 #tflite model folders
 /segnet_155/
@@ -36,7 +49,9 @@ test.py
 *.tflite
 *.png
 *.jpg
+*.jpeg
 *.pkl
+*.iml
 *Zone.Identifier
 *.musicxml
 *.so

@@ -500,16 +500,31 @@ def _remove_duplicated_piches(chord: list[EncodedSymbol]) -> list[EncodedSymbol]
     return [by_pitch[s] for s in order_of_appearance]
 
 
+def _can_be_stacked(symbol: EncodedSymbol) -> bool:
+    """
+    Whether a "chord" marker may absorb this symbol into the previous chord.
+
+    Only notes and rests can be stacked. This guard matters because the model
+    sometimes emits a stray "chord" marker right before a structural token such
+    as a barline. Absorbing it would hide that token inside a note group, and
+    since build_measures() only inspects group.symbols[0] the token would be
+    silently dropped -- for a barline that means two measures get merged into
+    one and the whole measure numbering shifts from there on.
+    """
+    return symbol.rhythm.startswith(("note", "rest"))
+
+
 def _group_into_chords(symbols: list[EncodedSymbol]) -> list[list[EncodedSymbol]]:
     chords: list[list[EncodedSymbol]] = []
     is_in_chord = False
     for symbol in symbols:
         if symbol.rhythm == "chord":
             is_in_chord = True
-        elif is_in_chord and len(chords) > 0:
+        elif is_in_chord and len(chords) > 0 and _can_be_stacked(symbol):
             chords[-1].append(symbol)
             is_in_chord = False
         else:
+            is_in_chord = False
             chords.append([symbol])
     return chords
 
@@ -629,12 +644,13 @@ def sort_token_chords(
     for symbol in symbols:
         if symbol.rhythm == "chord":
             is_in_chord = True
-        elif is_in_chord and len(chords) > 0:
+        elif is_in_chord and len(chords) > 0 and _can_be_stacked(symbol):
             if keep_chord_symbol:
                 chords[-1].append(EncodedSymbol("chord"))
             chords[-1].append(symbol)
             is_in_chord = False
         else:
+            is_in_chord = False
             chords.append([symbol])
 
     return [sorted(chord) for chord in chords]

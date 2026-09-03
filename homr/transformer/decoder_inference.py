@@ -45,10 +45,50 @@ class ScoreDecoder:
             "out_slurs",
         ]
 
+        # Hay DOS variantes del decoder dando vueltas y hay que soportar las dos:
+        #
+        #  - la que publica homr upstream devuelve los LOGITS crudos
+        #    (out_rhythms con forma [1, 1, 259], float): el argmax queda del lado
+        #    de Python.
+        #  - la que descarga esta app (decoder_<v>_int8.onnx del release de
+        #    Andromr) trae el argmax HORNEADO en el grafo y devuelve directamente
+        #    el token elegido (out_rhythms con forma [1], int64).
+        #
+        # Con la segunda no se puede saber que otras opciones barajo el modelo en
+        # cada paso, y sin eso no hay forma de reintentar por la segunda mejor
+        # opcion cuando la decodificacion se desvia (ver generate()). Se detecta
+        # aca, una sola vez, mirando el rango de la salida.
+        try:
+            primera_salida = self.net.get_outputs()[0]
+            self.has_logits = len(primera_salida.shape) == 3  # noqa: PLR2004
+        except Exception:
+            self.has_logits = False
+
     def generate(
         self,
-        ctx: NDArray
-    ) -> list[EncodedSymbol]:
+        ctx: NDArray,
+        second_best_at: int | None = None,
+    ) -> tuple[list[EncodedSymbol], list[float]]:
+        """
+        Decodifica la imagen de un pentagrama.
+
+        Devuelve (simbolos, margenes). `margenes[i]` es la diferencia entre el
+        logit del token de ritmo elegido y el del segundo candidato en el paso
+        i: cuanto mas chico, menos seguro estuvo el modelo ahi. Queda vacio si
+        el grafo no expone logits (ver self.has_logits).
+
+        `second_best_at`: si se indica un paso, en ESE paso se elige el SEGUNDO
+        token de ritmo mas probable en vez del primero, y se sigue en modo
+        greedy normal a partir de ahi.
+
+        Por que hace falta: la decodificacion es greedy y cada token predicho se
+        realimenta como entrada del paso siguiente, asi que un solo paso en
+        falso queda "adentro" del contexto y arruina todo lo que viene despues
+        en esa misma imagen (exposure bias). Reintentar tal cual da exactamente
+        el mismo resultado porque no hay ninguna aleatoriedad. Forzar la segunda
+        opcion en el punto mas dudoso es la unica forma de explorar otra rama
+        sin re-entrenar el modelo.
+        """
         start_tokens = np.array([[1]], dtype=np.int64)
         nonote_tokens = np.array([[0]], dtype=np.int64)
         num_dims = len(start_tokens.shape)
@@ -69,6 +109,7 @@ class ScoreDecoder:
         context_reduced = ctx[:, :1]
 
         symbols: list[EncodedSymbol] = []
+        margins: list[float] = []
 
         for step in range(self.max_seq_len):
             x_lift = out_lift[:, -1:]  # for all: shape=(1,1)
@@ -112,6 +153,30 @@ class ScoreDecoder:
             articulationsp = outputs[4].numpy()
             slursp = outputs[5].numpy()
 
+            if self.has_logits:
+                # El grafo devolvio los logits: el argmax se hace aca, y de paso
+                # queda a mano el segundo candidato (que es lo que permite el
+                # reintento).
+                rhythm_logits = rhythmsp.reshape(-1)
+                orden = np.argsort(rhythm_logits)[::-1]
+                mejor = int(orden[0])
+                if len(orden) > 1:
+                    margins.append(float(rhythm_logits[mejor] - rhythm_logits[int(orden[1])]))
+                else:
+                    margins.append(float("inf"))
+
+                if second_best_at is not None and step == second_best_at and len(orden) > 1:
+                    mejor = int(orden[1])
+
+                rhythmsp = np.array([mejor], dtype=np.int64)
+                pitchsp = np.array([int(np.argmax(pitchsp.reshape(-1)))], dtype=np.int64)
+                liftsp = np.array([int(np.argmax(liftsp.reshape(-1)))], dtype=np.int64)
+                positionsp = np.array([int(np.argmax(positionsp.reshape(-1)))], dtype=np.int64)
+                articulationsp = np.array(
+                    [int(np.argmax(articulationsp.reshape(-1)))], dtype=np.int64
+                )
+                slursp = np.array([int(np.argmax(slursp.reshape(-1)))], dtype=np.int64)
+
             lift_token = detokenize(liftsp, self.inv_lift_vocab)
             pitch_token = detokenize(pitchsp, self.inv_pitch_vocab)
             rhythm_token = detokenize(rhythmsp, self.inv_rhythm_vocab)
@@ -137,7 +202,7 @@ class ScoreDecoder:
             out_rhythm[0, 0] = rhythmsp.item()
             out_articulations[0, 0] = articulationsp.item()
             out_slurs[0, 0] = slursp.item()
-        return symbols
+        return symbols, margins
 
     def init_cache(self, cache_len: int = 0) -> tuple[list[NDArray], list[str], list[str]]:
         cache = []

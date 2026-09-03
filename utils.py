@@ -67,8 +67,19 @@ def safe_filename(user_input: str) -> str:
     return name
 
 
+def thumb_path_for(image_path: str) -> str:
+    """Ruta de la miniatura que acompania a una pagina renderizada."""
+    return os.path.splitext(image_path)[0] + ".thumb.jpg"
+
+
 def pdf_to_img(
-    pdf_path: str, output_path: str, page_index: int | None = None, render_scale: float = 3.0
+    pdf_path: str,
+    output_path: str,
+    page_index: int | None = None,
+    render_scale: float = 3.0,
+    *,
+    thumb_width: int = 620,
+    on_progress=None,
 ) -> list[str]:
     """
     Render a PDF to PNG image files on Android.
@@ -78,6 +89,14 @@ def pdf_to_img(
         output_path: Output filename stem or absolute/relative path without extension.
         page_index: Optional zero-based page index. If omitted, all pages are rendered.
         render_scale: Multiplier applied to the PDF page size before rendering.
+        thumb_width: Ancho en px de la miniatura JPEG que se escribe junto a cada
+            pagina (0 la desactiva). Se genera en la MISMA pasada, aprovechando
+            que el bitmap de la pagina ya esta en memoria: sin esto la pantalla
+            de previsualizacion tiene que volver a decodificar cada PNG a
+            resolucion completa, que en un PDF de 100 hojas son decenas de
+            segundos tirados y encima en el hilo de UI.
+        on_progress: callback opcional on_progress(hechas, total) para poder
+            mostrar avance mientras se convierte un PDF largo.
 
     Returns:
         A list of PNG image paths, one per rendered page.
@@ -155,7 +174,35 @@ def pdf_to_img(
                 if not bitmap.compress(CompressFormat.PNG, 100, stream):
                     raise RuntimeError(f"Failed to save rendered PDF page to {rendered_path}")
 
+                # Miniatura para la previsualizacion, en esta misma pasada: el
+                # bitmap ya esta renderizado, asi que cuesta casi nada frente a
+                # volver a leer y decodificar el PNG grande mas tarde.
+                if thumb_width and bitmap.getWidth() > thumb_width:
+                    thumb_stream = None
+                    thumb = None
+                    try:
+                        alto = max(
+                            1, int(bitmap.getHeight() * thumb_width / float(bitmap.getWidth()))
+                        )
+                        thumb = Bitmap.createScaledBitmap(bitmap, thumb_width, alto, True)
+                        thumb_stream = FileOutputStream(thumb_path_for(rendered_path))
+                        thumb.compress(CompressFormat.JPEG, 72, thumb_stream)
+                    except Exception:  # noqa: S110 - ver comentario
+                        # La miniatura es solo una optimizacion: si falla, la
+                        # previsualizacion vuelve sola al PNG de resolucion completa.
+                        pass
+                    finally:
+                        if thumb_stream is not None:
+                            thumb_stream.close()
+                        if thumb is not None:
+                            thumb.recycle()
+
                 rendered_paths.append(rendered_path)
+                if on_progress is not None:
+                    try:
+                        on_progress(len(rendered_paths), len(page_indexes))
+                    except Exception:  # noqa: S110 - avisar el avance nunca debe cortar la conversion
+                        pass
             finally:
                 if stream is not None:
                     stream.close()

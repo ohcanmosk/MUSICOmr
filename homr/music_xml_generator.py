@@ -2,6 +2,8 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 from fractions import Fraction
+import os
+import json
 
 import musicxml.xmlelement.xmlelement as mxl
 import numpy as np
@@ -16,6 +18,55 @@ from homr.transformer.vocabulary import (
     sort_token_chords,
 )
 
+
+def export_measure_coordinates(measure_number, rotated_bbox, output_path="output_coordinates.json"):
+    """
+    Exporta las coordenadas del bounding box (de la barra que cierra el compás)
+    asociándolas a su measure_number del XML.
+    """
+    def _pair(v):
+        # Convierte (a, b), [a, b] o np.array a [float, float]; si no, None.
+        if v is None:
+            return None
+        try:
+            return [float(v[0]), float(v[1])]
+        except Exception:
+            return None
+
+    center = _pair(getattr(rotated_bbox, "center", None))
+    size = _pair(getattr(rotated_bbox, "size", None))
+    angle = getattr(rotated_bbox, "angle", None)
+    try:
+        angle = float(angle) if angle is not None else None
+    except Exception:
+        angle = None
+
+    corners = {
+        "top_left": _pair(getattr(rotated_bbox, "top_left", None)),
+        "top_right": _pair(getattr(rotated_bbox, "top_right", None)),
+        "bottom_left": _pair(getattr(rotated_bbox, "bottom_left", None)),
+        "bottom_right": _pair(getattr(rotated_bbox, "bottom_right", None)),
+    }
+
+    bbox_data = {
+        "center": center,     # [cx, cy]
+        "size": size,         # [w, h]
+        "angle": angle,       # grados
+        "corners": corners,   # esquinas (center ± size/2)
+    }
+
+    data = {}
+    if os.path.exists(output_path):
+        try:
+            with open(output_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError:
+            data = {}
+
+    data[str(measure_number)] = bbox_data
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=4, ensure_ascii=False)
 
 class ConversionState:
     def __init__(self, division: int, nominator: Fraction):
@@ -201,6 +252,15 @@ def build_measures(
                 # Standard barlines don't need extra handling
                 barline = build_or_get_barline(current_measure, "right")
                 build_barline_style(symbol, barline)
+            
+            # --- AQUÍ INTEGRAMOS EL EXPORTADOR DE COORDENADAS ---
+            # 'symbol' o el objeto de la caja contenedora real tiene el bounding box
+            if hasattr(symbol, 'rotated_bbox'):
+                export_measure_coordinates(
+                    measure_number=measure_number,
+                    rotated_bbox=symbol.rotated_bbox
+                )
+            # ----------------------------------------------------
 
             close_current_measure()
             measure_number += 1

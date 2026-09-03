@@ -11,7 +11,7 @@ from kivy.utils import platform
 if platform == "android":
     from jnius import autoclass  # type: ignore
 
-    Staff2Score = autoclass("com.aicelen.andromr.Staff2Score")
+    Staff2Score = autoclass("com.musicomr.app.Staff2Score")
     ByteBuffer = autoclass("java.nio.ByteBuffer")
     ByteOrder = autoclass("java.nio.ByteOrder")
 else:
@@ -52,8 +52,30 @@ class TromrAndroid:
             str(config.filepaths.decoder_path),
             str(self.num_threads),
         )
+        self.last_margins: list[float] = []
 
-    def run(self, image: NDArray):
+    def supports_second_best(self) -> bool:
+        """
+        En Android el decoder corre en Java (Staff2Score.java). Desde que se usa
+        el modelo con logits, el argmax se hace en Java y el segundo candidato
+        de cada paso queda disponible, asi que el reintento SI se puede hacer.
+        Se consulta al objeto Java para no asumirlo: si quedo instalado un
+        modelo viejo (con el argmax horneado), marginOf() devuelve infinito y
+        no hay reintento posible.
+        """
+        try:
+            margins = self.model.getRhythmMargins()
+            if margins is None or len(margins) == 0:
+                return False
+            # Se mira SOLO el paso 0, que es el unico que seguro se ejecuto.
+            # No sirve un any(): Java deja el resto del array en 0.0f (su valor
+            # por defecto) y esos ceros harian pasar el chequeo hasta con el
+            # modelo viejo, que devuelve infinito en los pasos que si corrio.
+            return float(margins[0]) != float("inf")
+        except Exception:
+            return False
+
+    def run(self, image: NDArray, second_best_at: int | None = None):
         image = np.ascontiguousarray(image)
         if image.dtype == np.float32:
             flat = image.ravel()
@@ -65,8 +87,17 @@ class TromrAndroid:
         else:
             raise TypeError(f"Expected np.float32 array but got {image.dtype}")
 
+        # -1 = decodificar normal (greedy puro). Con un paso concreto, ahi se
+        # fuerza el segundo token de ritmo mas probable (ver Staff2Score.java).
+        self.model.setSecondBestAt(-1 if second_best_at is None else int(second_best_at))
+
         result = self.model.run(float_buffer)
         tokens = np.array(result, dtype=np.int64).reshape([6, self.config.max_seq_len])
+
+        try:
+            margenes_crudos = [float(m) for m in self.model.getRhythmMargins()]
+        except Exception:
+            margenes_crudos = []
 
         symbols: list[EncodedSymbol] = []
         for i in range(self.config.max_seq_len):
@@ -101,6 +132,15 @@ class TromrAndroid:
             )
             symbols.append(symbol)
 
+        # Staff2Score.java reserva el array de margenes con max_seq_len (608)
+        # posiciones y solo escribe las que llego a decodificar: el resto quedan
+        # en 0.0f, el valor por defecto de Java. Como el reintento busca el paso
+        # con MENOR margen (el mas dudoso), esos ceros ganaban siempre y hacian
+        # que se forzara la segunda opcion en pasos POSTERIORES al EOS, que ni
+        # siquiera se ejecutaron: el reintento salia identico al original y solo
+        # gastaba tiempo. Hay que quedarse con los pasos reales.
+        self.last_margins = margenes_crudos[: len(symbols)]
+
         return symbols
 
     def unload_model(self):
@@ -112,10 +152,20 @@ class TromrDesktop:
         self.encoder = Encoder()
         self.decoder = get_decoder(config)
         self.num_threads = appdata.threads
+        # Margenes de confianza del ultimo run(), por paso de decodificacion.
+        # Los usa staff_parsing para elegir DONDE reintentar cuando sospecha
+        # que la decodificacion se desvio. Queda vacio si el modelo no expone
+        # logits (ver ScoreDecoder.has_logits).
+        self.last_margins: list[float] = []
 
-    def run(self, image: NDArray):
+    def supports_second_best(self) -> bool:
+        return bool(getattr(self.decoder, "has_logits", False))
+
+    def run(self, image: NDArray, second_best_at: int | None = None):
         ctx = self.encoder.generate(image)
-        return self.decoder.generate(ctx)
+        symbols, margins = self.decoder.generate(ctx, second_best_at=second_best_at)
+        self.last_margins = margins
+        return symbols
 
 
 def detokenize_single(token: np.integer | int, vocab: dict[int, str]) -> str | None:

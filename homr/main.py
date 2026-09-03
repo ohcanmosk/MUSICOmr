@@ -38,8 +38,29 @@ from homr.transformer.configs import Config, default_config
 from homr.segmentation.config import segnet_path_tflite
 from homr.type_definitions import NDArray
 
-from globals import appdata, MODEL_STORAGE
+from measure_geometry import count_measures_per_system, export_measure_geometry
+
+from globals import appdata, MODEL_STORAGE, APP_STORAGE
 from kivy.utils import platform
+
+
+def _diag_log(msg: str) -> None:
+    """
+    Mismo archivo/formato que MUSICOmr._diag_log en main.py (raiz del repo):
+    un rastro en disco, escrito y flusheado en el momento, para poder ver que
+    paso durante un escaneo aunque la UI nunca se entere (el error de
+    exportar la geometria de compases se traga en un except mas abajo y no
+    llega ni a un toast ni a un dialogo).
+    """
+    try:
+        from datetime import datetime
+        path = os.path.join(APP_STORAGE, "diagnostics_debug.log")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now().isoformat()} {msg}\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:
+        pass
 
 
 class PredictedSymbols:
@@ -184,9 +205,48 @@ def process_image(
             # (predictions.preprocessed). Apply the same CLAHE preprocessing here so the
             # two code paths feed the symbol-recognition encoder consistent input.
             image = color_adjust.apply_clahe(image)
+            bar_line_boxes = []
+            original_image = None
         else:
-            multi_staffs, image, debug = detect_staffs_in_image(image_path, config)
+            (
+                multi_staffs,
+                image,
+                debug,
+                bar_line_boxes,
+                original_image,
+            ) = detect_staffs_in_image(image_path, config)
         debug_cleanup = debug
+
+        # --- Geometria de compases para el reproductor visual ---
+        # Se exporta ACA porque es el unico punto donde conviven la imagen, los
+        # sistemas y las barras de compas con coordenadas reales. Mas adelante
+        # (generate_xml) los simbolos son tokens del transformer, sin posicion.
+        #
+        # Se deja rastro en diagnostics_debug.log (mismo archivo que usa el
+        # boton de diagnostico en main.py): un fallo aca queda SILENCIADO por
+        # el except de mas abajo (eprint no llega a la UI ni al usuario), asi
+        # que sin este log no habia forma de distinguir "el coords.json es
+        # viejo porque no se borro" de "se intento generar uno nuevo y fallo".
+        if original_image is not None and bar_line_boxes:
+            try:
+                base_no_ext = os.path.splitext(xml_file)[0]
+                n_measures = export_measure_geometry(
+                    original_image,
+                    multi_staffs,
+                    bar_line_boxes,
+                    base_no_ext + ".page.png",
+                    base_no_ext + ".coords.json",
+                )
+                eprint(f"Geometria de compases exportada: {n_measures} compases")
+                _diag_log(f"GEOM: exportada OK, {n_measures} compases -> {base_no_ext}.coords.json")
+            except Exception as e:
+                import traceback
+                eprint(f"No se pudo exportar la geometria de compases: {e}")
+                _diag_log(f"GEOM: EXCEPTION al exportar: {traceback.format_exc()}")
+        elif original_image is None:
+            _diag_log("GEOM: no se exporto -- original_image es None")
+        else:
+            _diag_log("GEOM: no se exporto -- bar_line_boxes vacio")
 
         transformer_config = Config()
         transformer_config.use_gpu_inference = config.use_gpu_inference
@@ -194,12 +254,27 @@ def process_image(
         appdata.homr_state = "Transforming"
         appdata.homr_progress = 1
 
+        # Segunda opinion para el transformer: cuantos compases ve la deteccion
+        # geometrica en cada sistema. Si el transformer decodifica otra
+        # cantidad, parse_staffs puede usar esto para decidir que reintento
+        # aceptar (ver staff_parsing.parse_staffs).
+        barlines_per_system = None
+        if original_image is not None and bar_line_boxes:
+            try:
+                barlines_per_system = count_measures_per_system(
+                    original_image, multi_staffs, bar_line_boxes
+                )
+                _diag_log(f"GEOM: compases por sistema = {barlines_per_system}")
+            except Exception as e:
+                eprint(f"No se pudo contar compases por sistema: {e}")
+
         result_staffs = parse_staffs(
             debug,
             multi_staffs,
             image,
             selected_staff=config.selected_staff,
             config=transformer_config,
+            barlines_per_system=barlines_per_system,
         )
 
         eprint("Writing XML", result_staffs)
@@ -297,12 +372,44 @@ def detect_staffs_in_image(
 
     debug.write_all_bounding_boxes_alternating_colors("notes", multi_staffs, notes)
 
-    return multi_staffs, predictions.preprocessed, debug
+    # Devolvemos tambien las barras detectadas y la imagen ORIGINAL (ya
+    # autocropeada/redimensionada). Las coordenadas de las barras viven en ese
+    # espacio, asi que el reproductor necesita esa misma imagen para que los
+    # rectangulos calcen 1:1.
+    return multi_staffs, predictions.preprocessed, debug, bar_line_boxes, predictions.original
+
+
+# Modelos que NO salen del release de Andromr (ver download_weights).
+#
+# El decoder se toma del release de homr upstream porque esa version expone los
+# LOGITS del grafo, mientras que la de Andromr trae el argmax horneado y solo
+# devuelve el token elegido. Son el mismo modelo por lo demas: misma version
+# 414, mismo tamanio y ambos cuantizados a int8 (se comprobaron los nodos de
+# cuantizacion de los dos archivos). Sin los logits no hay forma de reintentar
+# por la segunda mejor opcion cuando la decodificacion se desvia.
+_MODEL_OVERRIDES = {
+    "decoder_414_logits": {
+        "url": (
+            "https://github.com/liebharc/homr/releases/download/onnx_checkpoints/"
+            "decoder_pytorch_model_414-79aec9b6b66de2281972c9d4f9c606f3f84c9cd1.zip"
+        ),
+        # Nombre del .onnx DENTRO del zip: hay que renombrarlo al que espera
+        # homr/transformer/configs.py.
+        "extracted_name": (
+            "decoder_pytorch_model_414-79aec9b6b66de2281972c9d4f9c606f3f84c9cd1.onnx"
+        ),
+    },
+}
 
 
 def download_weights(pytest: bool = False) -> tuple[bool, str]:
     try:
         error_occured = False
+        # Los pesos de los modelos (segmentacion + transformer) se descargan del
+        # release de GitHub del proyecto Andromr original (aicelen), no de un
+        # release propio de este fork: ahi es donde estan efectivamente alojados
+        # los binarios. Si ese release deja de existir algun dia, esta descarga
+        # se rompe y hay que resubir los mismos modelos a un release propio.
         base_url = "https://github.com/aicelen/Andromr/releases/download/v1.0/"
         missing_models = check_for_missing_models(pytest=pytest)
 
@@ -319,11 +426,20 @@ def download_weights(pytest: bool = False) -> tuple[bool, str]:
             eprint(f"Downloading {base_name}")
             try:
                 zip_name = base_name + ".zip"
-                download_url = base_url + zip_name
+                override = _MODEL_OVERRIDES.get(base_name)
+                download_url = override["url"] if override else base_url + zip_name
                 downloaded_zip = os.path.join(os.path.dirname(model), zip_name)
                 if download_utils.download_file(download_url, downloaded_zip, zip_name):
                     destination_dir = os.path.dirname(model)
                     download_utils.unzip_file(downloaded_zip, destination_dir)
+                    # El zip de un modelo con override trae el .onnx con OTRO
+                    # nombre (el del release de origen): se renombra al que
+                    # espera configs.py, si no la app lo seguiria viendo como
+                    # faltante y lo volveria a descargar en cada arranque.
+                    if override:
+                        extraido = os.path.join(destination_dir, override["extracted_name"])
+                        if os.path.exists(extraido) and extraido != model:
+                            os.replace(extraido, model)
                 else:
                     error_occured = True
             finally:
