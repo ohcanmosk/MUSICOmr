@@ -78,7 +78,8 @@ def _parse_note(element, divisions=1):
     is_chord = element.find("chord") is not None
     grace_tag = element.find("grace")
     is_grace = grace_tag is not None
-    # slash="yes" = acciaccatura (adorno tachado): se toca mas rapido.
+    # slash="yes" = acciaccatura (adorno tachado). homr hoy no la distingue, pero
+    # si el XML viene de otro lado (o homr lo agrega) ya queda contemplado.
     grace_slash = is_grace and grace_tag.get("slash") == "yes"
     dur_tag = element.find("duration")
     note_dur = int(dur_tag.text) if dur_tag is not None else 0
@@ -121,6 +122,7 @@ def _parse_note(element, divisions=1):
         "is_chord": is_chord,
         "is_grace": is_grace,
         "grace_slash": grace_slash,
+        "dots": len(element.findall("dot")),
         "voice": voice,
         "slur_starts": slur_starts,
         "slur_stops": slur_stops,
@@ -183,93 +185,6 @@ def _measure_start_times(note_elems, expected_len_div=None):
     if measure_len > 0 and shared_end <= measure_len + 1e-9:
         return shared_starts, measure_len
     return voice_starts, measure_len
-
-
-def _apply_grace_notes(notes_only, starts_div, divisions):
-    """
-    Notas de adorno (<grace/>): en MusicXML no tienen <duration>, asi que quedaban
-    con duracion 0 y empezando en el MISMO instante que su nota principal: sonaban
-    encimadas y practicamente mudas.
-
-    Aca se tocan "sobre el tiempo", robandole duracion a la nota principal (la
-    siguiente nota real de la misma voz): cada adorno dura su figura (una
-    semicorchea dibujada dura una semicorchea; si es tachada, la mitad), salvo que
-    eso deje a la principal demasiado corta, en cuyo caso se reparten. La principal
-    (y los acordes que la acompanan) arrancan despues de los adornos y terminan
-    donde terminaban, asi que la duracion del compas no cambia.
-
-    Modifica starts_div y los dur_div de notes_only in situ.
-    """
-    n_total = len(notes_only)
-    i = 0
-    while i < n_total:
-        if not notes_only[i].get("is_grace"):
-            i += 1
-            continue
-        # Grupo de adornos consecutivos (incluye acordes de adorno)
-        j = i
-        while j < n_total and notes_only[j].get("is_grace"):
-            j += 1
-        grace_idx = list(range(i, j))
-        voice = notes_only[i]["voice"]
-        # Nota principal: la siguiente nota real (no acorde) de la misma voz
-        principal = None
-        for k in range(j, n_total):
-            nk = notes_only[k]
-            if nk.get("is_grace") or nk["is_chord"]:
-                continue
-            if nk["voice"] == voice:
-                principal = k
-                break
-        if principal is None or notes_only[principal]["pitch"] == "rest":
-            i = j
-            continue
-        p_note = notes_only[principal]
-        p_start = starts_div[principal]
-        p_dur = p_note["dur_div"]
-        # Indices que comparten el instante de la principal (acorde)
-        chord_members = [principal]
-        k = principal + 1
-        while k < n_total and notes_only[k]["is_chord"] and not notes_only[k].get("is_grace"):
-            chord_members.append(k)
-            k += 1
-
-        # Pasos de tiempo: cada adorno no-acorde abre un paso nuevo
-        steps = []  # lista de listas de indices
-        for gi in grace_idx:
-            if notes_only[gi]["is_chord"] and steps:
-                steps[-1].append(gi)
-            else:
-                steps.append([gi])
-        if p_dur <= 0 or not steps:
-            i = j
-            continue
-
-        step_durs = []
-        for st in steps:
-            g = notes_only[st[0]]
-            nominal = g.get("type_dur") or 0.125 * divisions  # fusa si no hay figura
-            if g.get("grace_slash"):
-                nominal = min(nominal, 0.125 * divisions)
-            step_durs.append(nominal)
-        # La principal conserva al menos 1/(n+1) de su duracion
-        max_total = p_dur * len(steps) / (len(steps) + 1)
-        total = sum(step_durs)
-        if total > max_total:
-            factor = max_total / total
-            step_durs = [d * factor for d in step_durs]
-            total = max_total
-
-        t = p_start
-        for st, d in zip(steps, step_durs, strict=True):
-            for gi in st:
-                starts_div[gi] = t
-                notes_only[gi]["dur_div"] = d
-            t += d
-        for ci in chord_members:
-            starts_div[ci] = p_start + total
-            notes_only[ci]["dur_div"] = max(notes_only[ci]["dur_div"] - total, 0)
-        i = j
 
 
 def _build_note_elems(measure, divisions):
@@ -475,10 +390,6 @@ def extract_logical_measures(musicxml_path):
                             n["dur_div"] = n["type_dur"]
 
             starts_div, measure_len_div = _measure_start_times(note_elems, expected_len_div)
-            starts_div = list(starts_div)
-            _apply_grace_notes(
-                [p for k, p in note_elems if k == "note"], starts_div, current_divisions
-            )
 
             # --- Compas de anacrusa ---
             # El primer compas suele ser incompleto (anacrusa). Forzarlo a la
@@ -498,8 +409,57 @@ def extract_logical_measures(musicxml_path):
             measure_len_q = measure_len_div / current_divisions
             notes_only = [p for k, p in note_elems if k == "note"]
 
+            # Notas de adorno (<grace/>): no tienen <duration>, asi que el compas
+            # cierra sin ellas (duracion 0, mismo instante que la nota principal).
+            # Aca NO se les inventa tiempo: solo se vincula cada grupo de adornos
+            # con su nota principal (la siguiente nota real de la misma voz, mas
+            # los acordes que la acompanan) y se anota la figura dibujada. Cuanto
+            # suenan y de donde sale ese tiempo lo decide el reproductor (segun la
+            # configuracion "Adornos" que puede cambiar el usuario).
+            grace_info = [None] * len(notes_only)
+            group_id = 0
+            gi = 0
+            while gi < len(notes_only):
+                if not notes_only[gi].get("is_grace"):
+                    gi += 1
+                    continue
+                gj = gi
+                steps = []  # paso de cada adorno del grupo (los acordes comparten paso)
+                while gj < len(notes_only) and notes_only[gj].get("is_grace"):
+                    if notes_only[gj]["is_chord"] and steps:
+                        steps.append(steps[-1])
+                    else:
+                        steps.append(steps[-1] + 1 if steps else 0)
+                    gj += 1
+                n_steps = steps[-1] + 1
+                group_id += 1
+                for off, st in enumerate(steps):
+                    g = notes_only[gi + off]
+                    grace_info[gi + off] = {
+                        "grace_group": group_id,
+                        "grace_pos": n_steps - st,       # 1 = el mas cercano a la principal
+                        "grace_count": n_steps,
+                        "grace_type_q": (g.get("type_dur") or 0) / current_divisions,
+                        "grace_slash": bool(g.get("grace_slash")),
+                    }
+                voice = notes_only[gi]["voice"]
+                for k in range(gj, len(notes_only)):
+                    nk = notes_only[k]
+                    if nk.get("is_grace") or nk["is_chord"] or nk["voice"] != voice:
+                        continue
+                    if nk["pitch"] != "rest":
+                        grace_info[k] = {"principal_of": group_id, "principal_dots": nk["dots"]}
+                        m = k + 1
+                        while (m < len(notes_only) and notes_only[m]["is_chord"]
+                               and not notes_only[m].get("is_grace")):
+                            grace_info[m] = {"principal_of": group_id,
+                                             "principal_dots": nk["dots"]}
+                            m += 1
+                    break
+                gi = gj
+
             note_indices = []
-            for start_div, n in zip(starts_div, notes_only):
+            for idx_n, (start_div, n) in enumerate(zip(starts_div, notes_only)):
                 rel_start_q = start_div / current_divisions
                 dur_q = n["dur_div"] / current_divisions
                 note_indices.append(len(flat_notes))
@@ -511,6 +471,7 @@ def extract_logical_measures(musicxml_path):
                     "voice": n["voice"],
                     "slur_starts": n["slur_starts"],
                     "slur_stops": n["slur_stops"],
+                    "grace_info": grace_info[idx_n],
                     "removed": False,
                 })
 
@@ -558,12 +519,15 @@ def extract_logical_measures(musicxml_path):
             n = flat_notes[gi]
             if n["removed"]:
                 continue
-            notes_detail.append({
+            detail = {
                 "pitch": n["pitch"],
                 "time_quarters": n["rel_start_q"],
                 "dur_quarters": n["dur_q"],
                 "tie_stop": False,
-            })
+            }
+            if n.get("grace_info"):
+                detail.update(n["grace_info"])
+            notes_detail.append(detail)
         preview = [x["pitch"] for x in notes_detail if x["pitch"] != "rest"]
         logical_measures.append({
             "measure_number": meta["number"],

@@ -55,8 +55,14 @@ PLAYER_HTML = r"""<!DOCTYPE html>
             display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
             margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
         }
-        #instrument-row label { font-weight: bold; font-size: .85em; color: #ccc; }
-        #instrument-select {
+        #instrument-row label, #grace-row label {
+            font-weight: bold; font-size: .85em; color: #ccc; }
+        #grace-row {
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+            margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
+        }
+        #grace-row select:disabled { opacity: .45; }
+        #instrument-select, #grace-row select {
             background: #1a1a1a; color: #FF9800; border: 2px solid #FF9800;
             border-radius: 6px; padding: 6px 8px; font-size: .9em; font-weight: bold;
         }
@@ -179,6 +185,7 @@ PLAYER_HTML = r"""<!DOCTYPE html>
         body.ui-hidden #btn-loop,
         body.ui-hidden #btn-close,
         body.ui-hidden #instrument-row,
+        body.ui-hidden #grace-row,
         body.ui-hidden #dashboard,
         body.ui-hidden #diag-line,
         body.ui-hidden #fallback-note { display: none; }
@@ -240,6 +247,14 @@ PLAYER_HTML = r"""<!DOCTYPE html>
         <label for="instrument-select">Instrumento</label>
         <select id="instrument-select"></select>
         <span id="instrument-status" class="hint"></span>
+    </div>
+
+    <div id="grace-row">
+        <label for="grace-mode">Adornos</label>
+        <select id="grace-mode"
+                title="Donde suenan las notas de adorno (las notas chiquitas)"></select>
+        <select id="grace-len"
+                title="Que tan largos suenan los adornos cortos"></select>
     </div>
 
     <div id="dashboard">
@@ -679,6 +694,120 @@ function measuresBetween(a, b) {
         .sort((x, y) => x.index - y.index);
 }
 
+// ---------- Adornos (notas de adorno / grace notes) ----------
+// En la partitura los adornos no ocupan tiempo (el compas cierra sin ellos),
+// pero hay que sacarlo de algun lado para que se escuchen. Criterio unificado,
+// basado en la practica habitual (tratados clasicos, MuseScore y Dorico):
+//
+//  Notacion                          | Donde suena     | Cuanto dura
+//  ----------------------------------+-----------------+---------------------------------
+//  1 adorno sin tachar, corchea o    | siempre en el   | la mitad de la principal (2/3
+//  mas largo (apoyatura larga)       | tiempo          | si la principal tiene puntillo)
+//  1 adorno sin tachar, semicorchea  | segun "Adornos" | la duracion elegida
+//  o mas corto                       |                 | (Normales = 100 ms)
+//  grupo de 2 o mas adornos          | segun "Adornos" | 85 % de esa duracion, cada uno
+//  adorno tachado (acciaccatura)     | segun "Adornos" | 60 % de esa duracion
+//
+//  - "Sobre el tiempo": los adornos arrancan en el tiempo, uno detras de otro, y
+//    la nota principal (con su acorde) entra despues y termina donde terminaba:
+//    el compas no cambia y la otra mano sigue intacta.
+//  - "Antes del tiempo": los adornos se adelantan (le quitan ese instante al
+//    final de lo anterior) y la principal queda en el tiempo, entera.
+//  - Los adornos cortos se miden en SEGUNDOS, no en figuras, para que se oigan
+//    igual a cualquier BPM; nunca se llevan mas de la mitad de la principal.
+//  - homr hoy no distingue el adorno tachado; si el XML lo trae, se respeta.
+const GRACE_MODES = {
+    on:     "Sobre el tiempo",
+    before: "Antes del tiempo",
+    off:    "No tocar",
+};
+const GRACE_LENGTHS = { 70: "Cortos", 100: "Normales", 140: "Largos" };
+let graceMode = 'on';
+let graceMs = 100;
+
+// Devuelve un Map nota -> {start, dur} (segundos, relativos al compas) para los
+// adornos y sus notas principales; null = no tocar esa nota.
+function graceTimings(nd, spq) {
+    const out = new Map();
+    const groups = {};
+    const grp = id => (groups[id] = groups[id] || { graces: [], principals: [] });
+    nd.forEach(n => {
+        if (n.grace_group) grp(n.grace_group).graces.push(n);
+        else if (n.principal_of) grp(n.principal_of).principals.push(n);
+    });
+    const base = graceMs / 1000;
+    for (const id in groups) {
+        const g = groups[id];
+        if (!g.graces.length) continue;
+        if (graceMode === 'off') { g.graces.forEach(n => out.set(n, null)); continue; }
+
+        const count = g.graces[0].grace_count || 1;
+        const P = g.principals[0];
+        const pStart = (P ? P.time_quarters : g.graces[0].time_quarters) * spq;
+        const pDur = P ? P.dur_quarters * spq : 0;
+        const slash = g.graces.some(n => n.grace_slash);
+
+        // Apoyatura larga: siempre en el tiempo, se lleva 1/2 (o 2/3) de la principal.
+        if (count === 1 && !slash && (g.graces[0].grace_type_q || 0) >= 0.5 && pDur > 0) {
+            const d = pDur * (P.principal_dots > 0 ? 2 / 3 : 1 / 2);
+            g.graces.forEach(n => out.set(n, { start: pStart, dur: d }));
+            g.principals.forEach(n => out.set(n, {
+                start: pStart + d, dur: Math.max(n.dur_quarters * spq - d, 0.02) }));
+            continue;
+        }
+
+        let step = slash ? base * 0.6 : (count === 1 ? base : base * 0.85);
+        if (pDur > 0 && step * count > pDur / 2) step = pDur / 2 / count;
+        const sound = step * 1.3;   // un poco de legato para que no suenen secos
+
+        if (graceMode === 'before' || pDur <= 0) {
+            g.graces.forEach(n => out.set(n, {
+                start: pStart - n.grace_pos * step, dur: sound }));
+        } else {
+            const total = step * count;
+            g.graces.forEach(n => out.set(n, {
+                start: pStart + (count - n.grace_pos) * step, dur: sound }));
+            g.principals.forEach(n => out.set(n, {
+                start: pStart + total, dur: Math.max(n.dur_quarters * spq - total, 0.02) }));
+        }
+    }
+    return out;
+}
+
+const graceModeSelect = document.getElementById('grace-mode');
+const graceLenSelect = document.getElementById('grace-len');
+Object.keys(GRACE_MODES).forEach(k => {
+    const o = document.createElement('option'); o.value = k; o.innerText = GRACE_MODES[k];
+    graceModeSelect.appendChild(o);
+});
+Object.keys(GRACE_LENGTHS).forEach(k => {
+    const o = document.createElement('option'); o.value = k; o.innerText = GRACE_LENGTHS[k];
+    graceLenSelect.appendChild(o);
+});
+try {
+    const m = localStorage.getItem('omr_grace_mode');
+    if (m && GRACE_MODES[m]) graceMode = m;
+    const l = parseInt(localStorage.getItem('omr_grace_ms'), 10);
+    if (GRACE_LENGTHS[l]) graceMs = l;
+} catch (e) {}
+graceModeSelect.value = graceMode;
+graceLenSelect.value = String(graceMs);
+graceLenSelect.disabled = graceMode === 'off';
+
+function onGraceChange() {
+    graceMode = graceModeSelect.value;
+    graceMs = parseInt(graceLenSelect.value, 10) || 100;
+    graceLenSelect.disabled = graceMode === 'off';
+    try {
+        localStorage.setItem('omr_grace_mode', graceMode);
+        localStorage.setItem('omr_grace_ms', String(graceMs));
+    } catch (e) {}
+    // Igual que con el BPM: si esta sonando, se re-programa para oir el cambio.
+    if (lastPlayed && Tone.Transport.state === 'started') playMeasures(lastPlayed);
+}
+graceModeSelect.addEventListener('change', onGraceChange);
+graceLenSelect.addEventListener('change', onGraceChange);
+
 async function playMeasures(list) {
     if (!list.length) return;
     lastPlayed = list;
@@ -689,10 +818,22 @@ async function playMeasures(list) {
     Tone.Transport.position = 0;
 
     const secPerQuarter = 60 / Tone.Transport.bpm.value;
-    let timeOffset = 0;
 
-    list.forEach(measure => {
+    // Tiempos de los adornos de cada compas (ver graceTimings, mas arriba).
+    const timings = list.map(m => graceTimings(m.data.notes_detail || [], secPerQuarter));
+
+    // Si el primer compas reproducido empieza con adornos tocados ANTES del
+    // tiempo, no hay compas anterior donde ponerlos: se agrega una pequena
+    // entrada para que no se pierdan.
+    let leadIn = 0;
+    if (timings.length) {
+        timings[0].forEach(t => { if (t && -t.start > leadIn) leadIn = -t.start; });
+    }
+    let timeOffset = leadIn;
+
+    list.forEach((measure, mi) => {
         const nd = measure.data.notes_detail || [];
+        const timing = timings[mi];
 
         Tone.Transport.schedule((time) => {
             Tone.Draw.schedule(() => {
@@ -715,8 +856,14 @@ async function playMeasures(list) {
         const groups = {};
         nd.forEach(n => {
             if (!silenciado && n.pitch !== "rest" && !n.tie_stop) {
-                const start = n.time_quarters * secPerQuarter;
-                const dur = n.dur_quarters * secPerQuarter;
+                let start = n.time_quarters * secPerQuarter;
+                let dur = n.dur_quarters * secPerQuarter;
+                if (timing.has(n)) {
+                    const t = timing.get(n);
+                    if (!t) return;            // adorno con "No tocar"
+                    start = t.start;
+                    dur = t.dur;
+                }
                 const key = start.toFixed(4);
                 if (!groups[key]) groups[key] = { start, pitches: [], durs: [] };
                 groups[key].pitches.push(n.pitch);
@@ -744,7 +891,7 @@ async function playMeasures(list) {
     // Si TODO lo seleccionado quedo salteado no hay nada que reproducir. Hay que
     // cortar aca: con loopEnd = 0 y el loop activo, el Transport quedaria
     // girando en vacio a toda velocidad.
-    if (timeOffset <= 0) return;
+    if (timeOffset <= leadIn) return;
 
     // Loop infinito de lo seleccionado, o una sola vez.
     Tone.Transport.loopStart = 0;
