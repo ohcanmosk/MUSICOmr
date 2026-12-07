@@ -43,7 +43,7 @@ source.exclude_dirs = __pycache__, .buildozer, .gradle, .recipes, .ruff_cache, .
 
 # (str) Application versioning (method 1)
 # This needs to consist of 3 number
-version = 1.8.2
+version = 1.8.3
 
 # (str) Application versioning (method 2)
 # version.regex = __version__ = ['"](.*)['"]
