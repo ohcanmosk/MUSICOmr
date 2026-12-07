@@ -187,6 +187,52 @@ def _measure_start_times(note_elems, expected_len_div=None):
     return voice_starts, measure_len
 
 
+def _comprimir_voces_desbordadas(note_elems, expected_len_div):
+    """
+    Si UNA voz sola dura mas que el compas, comprime sus notas para que entren.
+
+    Pasa cuando homr lee mal la figura de un grupo rapido: por ejemplo 9 notas
+    en un 3/8 que en la partitura son tresillos de semicorchea (o fusas) y homr
+    las transcribe como semicorcheas comunes. El compas queda con 27/18 de
+    contenido y las notas que sobran caen DESPUES de la barra: el reproductor
+    las corta o las encima con el compas siguiente ("suenan menos notas de las
+    que se ven"). Caso real: Para Elisa, M80-M83.
+
+    Se mira cada numero de voz POR SEPARADO a proposito: una voz bien escrita
+    nunca puede durar mas que el compas, asi que el desborde es un error seguro.
+    En cambio, sumar las voces de un mismo pentagrama daria falsos desbordes
+    con dos voces reales simultaneas.
+
+    Solo se corrige si la voz desbordada es la unica de su pentagrama (si hay
+    otras, no se sabe como se reparten el tiempo) y si el desborde es razonable
+    (hasta 3 veces el compas; mas que eso es otro tipo de error). Modifica
+    dur_div en el lugar. Devuelve True si comprimio algo.
+    """
+    if not expected_len_div:
+        return False
+    totales = {}
+    voces_por_pentagrama = {}
+    for kind, n in note_elems:
+        if kind != "note":
+            continue
+        voces_por_pentagrama.setdefault(_staff_group(n["voice"]), set()).add(n["voice"])
+        if not n["is_chord"]:
+            totales[n["voice"]] = totales.get(n["voice"], 0) + n["dur_div"]
+
+    comprimio = False
+    for voz, total in totales.items():
+        if not (expected_len_div * 1.05 < total <= expected_len_div * 3):
+            continue
+        if len(voces_por_pentagrama[_staff_group(voz)]) != 1:
+            continue
+        factor = expected_len_div / total
+        for kind, n in note_elems:
+            if kind == "note" and n["voice"] == voz:
+                n["dur_div"] = n["dur_div"] * factor
+        comprimio = True
+    return comprimio
+
+
 def _build_note_elems(measure, divisions):
     """Aplana un <measure> en la secuencia (kind, payload) que espera
     _measure_start_times: ("backup"|"forward", duracion) o ("note", nota_parseada).
@@ -389,6 +435,13 @@ def extract_logical_measures(musicxml_path):
                         if k == "note" and n.get("has_timemod") and n.get("type_dur"):
                             n["dur_div"] = n["type_dur"]
 
+            # --- Voces que no entran en el compas --- (ver _comprimir_voces_desbordadas)
+            # Si se comprimio una voz, los <backup> del XML ya no cuadran con las
+            # nuevas duraciones: el cursor compartido quedaria desfasado, asi que
+            # se usa el cursor por voz (que no depende de los backups).
+            if _comprimir_voces_desbordadas(note_elems, expected_len_div):
+                note_elems = [e for e in note_elems if e[0] == "note"]
+
             starts_div, measure_len_div = _measure_start_times(note_elems, expected_len_div)
 
             # --- Compas de anacrusa ---
@@ -524,6 +577,9 @@ def extract_logical_measures(musicxml_path):
                 "time_quarters": n["rel_start_q"],
                 "dur_quarters": n["dur_q"],
                 "tie_stop": False,
+                # Pentagrama ("1" = superior): el reproductor lo usa para el 8va,
+                # que se aplica solo al pentagrama de arriba.
+                "staff": _staff_group(n["voice"]),
             }
             if n.get("grace_info"):
                 detail.update(n["grace_info"])

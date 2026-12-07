@@ -70,9 +70,9 @@
            no afecta la barra de botones. touch-action:none deja que manejemos los
            gestos de pellizco nosotros. */
         /* touch-action: pan-y deja que el navegador haga el scroll vertical normal
-           (sin zoom) y al mismo tiempo NOS entrega los gestos de pellizco. Con
-           'none' se bloqueaba todo y la partitura no se podia recorrer. Cuando hay
-           zoom pasamos a 'none' por JS para poder desplazar en ambos ejes. */
+           (con o sin zoom) y al mismo tiempo NOS entrega los gestos de pellizco y
+           el desplazamiento horizontal. Con 'none' se bloqueaba todo y la
+           partitura no se podia recorrer. */
         #score-viewport { overflow: hidden; margin: 12px auto 0; max-width: 1200px;
             background: #fff; box-shadow: 0 8px 18px rgba(0,0,0,.5); touch-action: pan-y; }
         #score-wrapper { position: relative; transform-origin: 0 0; }
@@ -160,6 +160,14 @@
                   transparent calc(50% + 1.5px));
         }
 
+        /* ---------- 8va ----------
+           Linea violeta punteada ARRIBA del compas, como la del 8va impreso.
+           Es un borde y no un ::before/::after porque esos ya los usan los
+           estados silenciado/salteado. */
+        .measure-box.ottava { border-top: 3px dashed #8e24aa; }
+        .m-cell.ottava { border-top: 3px dashed #ba68c8; }
+        button#btn-8va.toggle-on { background: #8e24aa; color: #fff; }
+
         #fallback-note { color:#aaa; font-size:.78em; font-style:italic; margin: 10px 0 0; }
 
         /* ---------- Boton flotante: ocultar/mostrar controles ---------- */
@@ -176,6 +184,7 @@
            dashboard de rango/notas, linea de diagnostico) se esconde. */
         body.ui-hidden h1,
         body.ui-hidden #btn-loop,
+        body.ui-hidden #btn-8va,
         body.ui-hidden #btn-close,
         body.ui-hidden #instrument-row,
         body.ui-hidden #grace-row,
@@ -226,6 +235,8 @@
         <button id="btn-play-end" disabled>⏭️<span class="btn-txt"> Hasta el final</span></button>
         <button id="btn-stop">⏹️<span class="btn-txt"> Parar</span></button>
         <button id="btn-loop" class="toggle-off">🔁 Loop: OFF</button>
+        <button id="btn-8va" class="toggle-off"
+                title="Sube una octava el pentagrama de arriba en los compases seleccionados">8va</button>
         <button id="btn-close">✕ Cerrar</button>
     </div>
 
@@ -293,6 +304,13 @@ let logicalMap = {};      // measure_index -> logical_data
 // abierto y se pierde al cerrarlo.
 const measureStates = new Map();
 const ESTADOS = ['muted', 'skipped'];   // orden del ciclo al doble tocar
+// Compases con 8va (indices). homr no reconoce el simbolo de octava (la linea
+// "8- - -" sobre el pentagrama): lee las notas tal como estan escritas y suenan
+// una octava abajo. Por eso se marca a mano con el boton 8va. A diferencia de
+// silenciar/saltear, SI se guarda (localStorage, por documento): es una
+// correccion de la partitura, no una preferencia del momento.
+const ottava = new Set();
+let ottavaKey = null;     // clave de localStorage para este documento
 
 // Toque a la espera de confirmarse como simple o doble (ver register).
 let dobleToque = null;    // {idx, snap, timer}
@@ -312,6 +330,8 @@ function register(index, data, el) {
     let m = allMeasures.find(x => x.index === index);
     if (!m) { m = { index, data, els: [] }; allMeasures.push(m); }
     m.els.push(el);
+    // Las cajas se crean cuando carga la imagen (despues de leer el 8va guardado).
+    if (ottava.has(index)) el.classList.add('ottava');
 
     // Un toque = seleccionar; dos toques sobre el MISMO compas = cambiar su
     // estado.
@@ -485,9 +505,11 @@ function updateVisuals() {
             c.toggle('sel-end', sel === 'sel-end');
             c.toggle('muted', estado === 'muted');
             c.toggle('skipped', estado === 'skipped');
+            c.toggle('ottava', ottava.has(m.index));
             c.remove('active-play');
         });
     });
+    actualizarBoton8va();
     if (startIdx === null) return;
     document.getElementById('ui-range').innerText =
         (startIdx === endIdx) ? ('M' + startIdx) : ('M' + startIdx + ' → M' + endIdx);
@@ -681,6 +703,53 @@ btnLoop.addEventListener('click', () => {
     Tone.Transport.loop = loopEnabled;
 });
 
+// --- 8va ---
+const btn8va = document.getElementById('btn-8va');
+
+/** true si TODOS los compases seleccionados tienen 8va. */
+function seleccionEn8va() {
+    if (startIdx === null) return false;
+    for (let i = startIdx; i <= endIdx; i++) if (!ottava.has(i)) return false;
+    return true;
+}
+
+function actualizarBoton8va() {
+    const on = seleccionEn8va();
+    btn8va.classList.toggle('toggle-on', on);
+    btn8va.classList.toggle('toggle-off', !on);
+}
+
+function guardar8va() {
+    if (!ottavaKey) return;
+    try { localStorage.setItem(ottavaKey, JSON.stringify([...ottava])); } catch (e) {}
+}
+
+function cargar8va(doc) {
+    ottavaKey = 'ottava:' + (doc || '');
+    try {
+        const v = JSON.parse(localStorage.getItem(ottavaKey) || '[]');
+        v.forEach(i => ottava.add(i));
+    } catch (e) {}
+}
+
+// Si toda la seleccion ya tiene 8va se la quita; si no, se la pone a toda.
+btn8va.addEventListener('click', () => {
+    if (startIdx === null) { note('Selecciona primero los compases que van con 8va.'); return; }
+    const quitar = seleccionEn8va();
+    for (let i = startIdx; i <= endIdx; i++) {
+        if (quitar) ottava.delete(i); else ottava.add(i);
+    }
+    guardar8va();
+    updateVisuals();
+    reprogramarSiSuena();
+});
+
+/** "Bb5" -> "Bb6". Solo el pentagrama de arriba (staff "1") se transporta. */
+function conOctava(pitch, n, idx) {
+    if (!ottava.has(idx) || (n.staff && n.staff !== '1')) return pitch;
+    return pitch.replace(/(-?\d+)$/, d => String(parseInt(d, 10) + 1));
+}
+
 function measuresBetween(a, b) {
     return allMeasures
         .filter(m => m.index >= a && m.index <= b)
@@ -859,7 +928,7 @@ async function playMeasures(list) {
                 }
                 const key = start.toFixed(4);
                 if (!groups[key]) groups[key] = { start, pitches: [], durs: [] };
-                groups[key].pitches.push(n.pitch);
+                groups[key].pitches.push(conOctava(n.pitch, n, measure.index));
                 groups[key].durs.push(dur);
             }
         });
@@ -959,44 +1028,55 @@ document.getElementById('btn-toggle-ui').addEventListener('click', (e) => {
 // ======================================================================
 const viewport = document.getElementById('score-viewport');
 const content = document.getElementById('score-wrapper');
-let zoom = 1, panX = 0, panY = 0;
+// El desplazamiento VERTICAL lo hace siempre el navegador (scroll nativo, con
+// inercia), tambien con zoom: touch-action queda en pan-y todo el tiempo.
+// Nosotros solo manejamos el pellizco y el paneo HORIZONTAL con zoom.
+//
+// Antes, con zoom, se pasaba a touch-action:none y se desplazaba en ambos ejes
+// a mano con panY: no tenia inercia, panY no tenia limite inferior (la
+// partitura se podia "perder" hacia arriba) y el alto del viewport se achicaba
+// al panear, asi que el scroll de la pagina saltaba.
+let zoom = 1, panX = 0;
 let pinchStartDist = 0, pinchStartZoom = 1;
-let panStart = null, movedWhileTouching = false;
+let panStart = null, touchStart = null, movedWhileTouching = false;
+// Cuanto se tiene que mover el dedo para que deje de ser un TOQUE. Antes
+// cualquier touchmove contaba como paneo, y un dedo real casi siempre se mueve
+// un par de pixeles al tocar: con zoom, el toque sobre el compas se descartaba
+// (el compas "no respondia").
+const TAP_SLOP_PX = 12;
 
 function applyTransform() {
-    content.style.transform =
-        'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
-    // Sin zoom: el navegador maneja el scroll vertical de la pagina.
-    // Con zoom: lo manejamos nosotros para poder desplazar en ambos ejes.
-    viewport.style.touchAction = (zoom > 1) ? 'none' : 'pan-y';
+    content.style.transform = 'translate(' + panX + 'px,0) scale(' + zoom + ')';
     // El alto del viewport acompania el zoom para que no queden huecos ni cortes.
     if (content.firstChild) {
-        viewport.style.height = (content.scrollHeight * zoom + panY) + 'px';
+        viewport.style.height = (zoom > 1) ? (content.offsetHeight * zoom) + 'px' : '';
     }
 }
 
 function setZoom(z, cx, cy) {
     const prev = zoom;
     zoom = Math.max(1, Math.min(6, z));
+    let dy = 0;
     // Zoom centrado en el punto tocado
     if (cx !== undefined) {
         const rect = viewport.getBoundingClientRect();
         const px = cx - rect.left, py = cy - rect.top;
         panX = px - (px - panX) * (zoom / prev);
-        panY = py - (py - panY) * (zoom / prev);
+        // En vertical el punto se mantiene bajo los dedos con el scroll nativo.
+        dy = py * (zoom / prev - 1);
     }
-    if (zoom === 1) { panX = 0; panY = 0; }
+    if (zoom === 1) panX = 0;
     clampPan();
     applyTransform();
+    if (dy) window.scrollBy(0, dy);
 }
 
 function clampPan() {
-    if (zoom <= 1) { panX = 0; panY = 0; return; }
+    if (zoom <= 1) { panX = 0; return; }
     const w = viewport.clientWidth;
-    const minX = w - content.scrollWidth * zoom;
+    const minX = w - content.offsetWidth * zoom;
     if (panX > 0) panX = 0;
     if (panX < minX) panX = minX;
-    if (panY > 0) panY = 0;
 }
 
 function dist(t1, t2) {
@@ -1006,12 +1086,15 @@ function dist(t1, t2) {
 
 viewport.addEventListener('touchstart', (e) => {
     movedWhileTouching = false;
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     if (e.touches.length === 2) {
         pinchStartDist = dist(e.touches[0], e.touches[1]);
         pinchStartZoom = zoom;
+        panStart = null;
+        movedWhileTouching = true;   // un pellizco nunca es un toque de compas
         e.preventDefault();
     } else if (e.touches.length === 1 && zoom > 1) {
-        panStart = { x: e.touches[0].clientX - panX, y: e.touches[0].clientY - panY };
+        panStart = { x: e.touches[0].clientX - panX };
     }
 }, { passive: false });
 
@@ -1023,25 +1106,39 @@ viewport.addEventListener('touchmove', (e) => {
         setZoom(pinchStartZoom * (d / pinchStartDist), cx, cy);
         movedWhileTouching = true;
         e.preventDefault();
-    } else if (e.touches.length === 1 && panStart && zoom > 1) {
-        panX = e.touches[0].clientX - panStart.x;
-        panY = e.touches[0].clientY - panStart.y;
+        return;
+    }
+    if (e.touches.length !== 1 || !touchStart) return;
+    const t = e.touches[0];
+    if (!movedWhileTouching &&
+        Math.abs(t.clientX - touchStart.x) <= TAP_SLOP_PX &&
+        Math.abs(t.clientY - touchStart.y) <= TAP_SLOP_PX) {
+        return;   // todavia es un toque
+    }
+    movedWhileTouching = true;
+    if (panStart && zoom > 1) {
+        // Solo horizontal; el vertical lo sigue haciendo el navegador.
+        panX = t.clientX - panStart.x;
         clampPan();
         applyTransform();
-        movedWhileTouching = true;
-        e.preventDefault();
     }
 }, { passive: false });
 
-viewport.addEventListener('touchend', () => {
-    pinchStartDist = 0;
-    panStart = null;
+viewport.addEventListener('touchend', (e) => {
+    if (e.touches.length === 0) {
+        pinchStartDist = 0;
+        panStart = null;
+        touchStart = null;
+    }
 }, { passive: true });
 
 // Si el dedo se movio (zoom/paneo) no queremos que cuente como toque de compas.
 viewport.addEventListener('click', (e) => {
     if (movedWhileTouching) { e.stopPropagation(); movedWhileTouching = false; }
 }, true);
+
+// Al girar la pantalla cambia el ancho: se reajustan el limite del paneo y el alto.
+window.addEventListener('resize', () => { clampPan(); applyTransform(); });
 
 // Doble click/tap en una zona de la partitura SIN compas (el target no es una
 // .measure-box) borra la seleccion actual.
@@ -1056,6 +1153,7 @@ viewport.addEventListener('dblclick', (e) => {
 // ======================================================================
 loadData().then(scoreData => {
     (scoreData.measures || []).forEach(m => { logicalMap[m.measure_index] = m.logical_data; });
+    cargar8va(scoreData.document);
 
     const total = (scoreData.measures || []).length;
     const placed = renderPages(scoreData);   // dibuja las paginas que tengan imagen
