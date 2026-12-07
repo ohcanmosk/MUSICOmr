@@ -83,3 +83,20 @@ def test_ritmo_distinto(tmp_path):
     hyp[0] = _nota("C", 4, dur=2) + _nota("E", 4, dur=1)  # la 2da nota arranca tarde
     r = comparar(_escribir(tmp_path, "ref.xml", BASE), _escribir(tmp_path, "h.xml", hyp))
     assert r["ritmo_ok"] == 3
+
+
+def test_manos_en_partes_separadas(tmp_path):
+    # Referencia con cada mano en su propia parte (como exporta el DCML)
+    der = "".join(f'<measure number="{i + 1}">'
+                  + ("<attributes><divisions>1</divisions></attributes>" if i == 0 else "")
+                  + _nota("C", 5) + "</measure>" for i in range(3))
+    izq = "".join(f'<measure number="{i + 1}">'
+                  + ("<attributes><divisions>1</divisions></attributes>" if i == 0 else "")
+                  + _nota("C", 3) + "</measure>" for i in range(3))
+    ref = tmp_path / "ref.xml"
+    ref.write_text(f'<score-partwise><part id="P1">{der}</part><part id="P2">{izq}</part>'
+                   "</score-partwise>", encoding="utf-8")
+    # homr: una sola parte, mano izquierda en el pentagrama 2
+    una = [_nota("C", 5) + "<backup><duration>1</duration></backup>" + _nota("C", 3, staff=2)] * 3
+    r = comparar(str(ref), _escribir(tmp_path, "h.xml", una))
+    assert r["compases_perfectos"] == 3

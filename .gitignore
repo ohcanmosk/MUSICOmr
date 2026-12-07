@@ -78,3 +78,5 @@ NachoLeeme-ComoCreeDocker.txt
 !icon.png
 !test_data/entertainer/entertainer.png
 !test_data/entertainer/entertainer_reference.musicxml
+# Partituras de referencia para evaluar (validation/preparar_referencias.py)
+/referencias/

@@ -89,9 +89,15 @@ def leer_compases(ruta):
     reproductor: homr crea compases artificiales con solo una barra)."""
     raiz = _leer_raiz(ruta)
     partes = raiz.findall("part")
-    # Varias partes (algunas exportaciones separan las manos): se combinan por
-    # posicion, numerando los pentagramas de forma global.
-    por_parte = [_leer_parte(p, base_pentagrama=i * 10) for i, p in enumerate(partes)]
+    # Varias partes (algunas exportaciones separan las manos, p. ej. el DCML):
+    # se combinan por posicion y los pentagramas se numeran SEGUIDOS entre
+    # partes (1, 2, ...), como los numera homr dentro de una sola parte. Asi la
+    # mano izquierda en una parte aparte sigue siendo el pentagrama 2.
+    por_parte = []
+    base = 0
+    for p in partes:
+        por_parte.append(_leer_parte(p, base_pentagrama=base))
+        base += _cantidad_de_pentagramas(p)
     if not por_parte:
         return []
     combinados = []
@@ -111,6 +117,14 @@ def leer_compases(ruta):
             c.con_8va = c.con_8va or o.con_8va
         combinados.append(c)
     return [c for c in combinados if c.alturas or c.adornos or c.ataques]
+
+
+def _cantidad_de_pentagramas(parte):
+    staves = parte.find(".//attributes/staves")
+    try:
+        return max(1, int(staves.text)) if staves is not None else 1
+    except (TypeError, ValueError):
+        return 1
 
 
 def _leer_parte(parte, base_pentagrama=0):
@@ -327,7 +341,7 @@ def _fmt(cnt):
     # "(MI)" = pentagrama de abajo (mano izquierda en piano); sin marca = arriba.
     return " ".join(
         f"{_NOMBRES[m % 12]}{m // 12 - 1}"
-        + ("" if p % 10 == 1 else "(MI)")
+        + ("" if p == 1 else "(MI)")
         + ("" if n == 1 else f"x{n}")
         for (p, m), n in sorted(cnt.items(), key=lambda kv: (kv[0][0], kv[0][1]))
     )
