@@ -390,7 +390,10 @@ def detect_staffs_in_image(
 # privado la app no puede descargar). Mientras no este publicado, esa fuente da
 # 404 y se pasa sola a la siguiente.
 _RELEASE_PROPIO = "https://github.com/ohcanmosk/MUSICOmr/releases/download/modelos-v1/"
+_RELEASE_PROPIO_V2 = "https://github.com/ohcanmosk/MUSICOmr/releases/download/modelos-v2/"
 _RELEASE_ANDROMR = "https://github.com/aicelen/Andromr/releases/download/v1.0/"
+_RELEASE_HOMR = "https://github.com/liebharc/homr/releases/download/onnx_checkpoints/"
+_HOMR_617 = "pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497"
 
 # hash_key: clave en AppData.hashes (globals.py) del zip de ESA fuente.
 # extracted_name: nombre del archivo dentro del zip, si no coincide con el que
@@ -404,6 +407,32 @@ _MODEL_SOURCES = {
         {"url": _RELEASE_PROPIO + "encoder_414_int8.zip", "hash_key": "encoder_414_int8.zip"},
         {"url": _RELEASE_ANDROMR + "encoder_414_int8.zip", "hash_key": "encoder_414_int8.zip"},
     ],
+    # ---- Modelo 617 (el actual, ver homr/transformer/configs.py) ----
+    # Encoder: el nuestro es el fp32 de homr cuantizado a int8 con onnxruntime
+    # (17 MB, mismos simbolos). Respaldo: el fp32 original de homr (53 MB),
+    # que funciona igual pero pesa y tarda mas.
+    "encoder_617_int8": [
+        {"url": _RELEASE_PROPIO_V2 + "encoder_617_int8.zip", "hash_key": "encoder_617_int8.zip"},
+        {
+            "url": _RELEASE_HOMR + f"encoder_{_HOMR_617}.zip",
+            "hash_key": f"encoder_{_HOMR_617}.zip",
+            "extracted_name": f"encoder_{_HOMR_617}.onnx",
+        },
+    ],
+    # Decoder: ya viene cuantizado y con logits en el release de homr; el
+    # nuestro es el MISMO archivo con otro nombre.
+    "decoder_617_logits": [
+        {
+            "url": _RELEASE_PROPIO_V2 + "decoder_617_logits.zip",
+            "hash_key": "decoder_617_logits.zip",
+        },
+        {
+            "url": _RELEASE_HOMR + f"decoder_{_HOMR_617}.zip",
+            "hash_key": f"decoder_{_HOMR_617}.zip",
+            "extracted_name": f"decoder_{_HOMR_617}.onnx",
+        },
+    ],
+    # ---- Modelo 414 (anterior): se conserva para poder volver atras ----
     # Decoder con LOGITS: permite reintentar por la segunda mejor opcion cuando la
     # decodificacion se desvia (ver decoder_inference.py y staff_parsing.py).
     #

@@ -10,24 +10,27 @@ root_dir = os.getcwd()
 
 class FilePaths:
     def __init__(self) -> None:
-        self.model_name = "414"
+        # Modelo 617 de homr upstream (antes: 414 de Andromr). Mismo tamanio de
+        # imagen y misma estructura de cache, pero vocabulario mas grande
+        # (8va/8vb, dinamicas, claves con octava, posiciones y ligaduras nuevas)
+        # y lee mucho mejor el ritmo.
+        self.model_name = "617"
 
-        self.encoder_path = os.path.join(MODEL_STORAGE, f"encoder_{self.model_name}_int8.tflite")
+        # Encoder en ONNX cuantizado a int8 (cuantizacion dinamica de
+        # onnxruntime sobre el encoder fp32 publicado por homr). Antes era un
+        # .tflite, pero convertir el 617 a TFLite requiere ai_edge_torch (solo
+        # Linux); el ONNX int8 pesa 17 MB, es mas rapido que el fp32 y da
+        # exactamente los mismos simbolos en las partituras de prueba.
+        self.encoder_path = os.path.join(MODEL_STORAGE, f"encoder_{self.model_name}_int8.onnx")
 
-        # "_logits" y no "_int8" a proposito, aunque este modelo TAMBIEN esta
-        # cuantizado a int8 (mismos nodos DynamicQuantizeLinear/MatMulInteger,
-        # mismo tamanio, misma version 414 que el anterior).
+        # Decoder: devuelve los LOGITS crudos (float, [1, 1, vocab]) y ya viene
+        # cuantizado a int8 en el release de homr. Con los logits se puede
+        # reintentar por la segunda mejor opcion cuando la decodificacion se
+        # desvia (ver staff_parsing.py).
         #
-        # El nombre cambia porque cambia el CONTRATO del grafo: el decoder que
-        # se usaba antes (decoder_414_int8.onnx, del release de Andromr) traia
-        # el argmax horneado y devolvia el token ya elegido (int64), mientras
-        # que este devuelve los LOGITS crudos (float, [1, 1, vocab]). Con los
-        # logits se puede saber que otras opciones barajo el modelo en cada
-        # paso, que es lo que habilita reintentar por la segunda mejor opcion
-        # cuando la decodificacion se desvia (ver staff_parsing.py).
-        #
-        # Ademas, cambiar el nombre hace la migracion sola: check_for_missing_models
-        # ve que falta y lo descarga, y delete_unused_models borra el viejo.
+        # Cambiar el nombre de archivo hace la migracion sola:
+        # check_for_missing_models ve que falta y lo descarga, y
+        # delete_unused_models borra los del 414.
         self.decoder_path = os.path.join(MODEL_STORAGE, f"decoder_{self.model_name}_logits.onnx")
 
         self.checkpoint = os.path.join(

@@ -3,7 +3,7 @@ It is a fork of Andromr (github.com/aicelen/Andromr) by aicelen, which is
 itself built on homr (github.com/liebharc/homr) by Christian Liebhardt.
 See oss_licenses.txt for the full list of third-party software used.
 
-version: v1.8.3
+version: v1.9.0
 author: ohcanmosk
 contact: ohcan02@gmail.com
 

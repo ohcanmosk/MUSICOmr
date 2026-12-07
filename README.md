@@ -38,8 +38,9 @@ quality due to the use of Machine Learning. Big thanks to
 project is forked from.
 
 homr itself uses 2 different models: a segmentation model and a transformer model
-(encoder and decoder). While the segmentation model and the transformer encoder run
-using LiteRT, the transformer decoder uses OnnxRuntime.
+(encoder and decoder). The segmentation model runs using LiteRT; the transformer
+(homr model 617, encoder quantized to int8) runs using OnnxRuntime. The model files are
+downloaded on first start from this repository's releases (`modelos-v1`, `modelos-v2`).
 
 The inference code is written in Java and called from the python app using pyjnius. On
 most recent phones you should be able to scan one page in around 30 seconds.

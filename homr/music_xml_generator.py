@@ -11,11 +11,18 @@ import numpy as np
 from homr import constants
 from homr.simple_logging import eprint
 from homr.transformer.vocabulary import (
+    OCTAVE_SHIFT_STOP,
+    OCTAVE_SHIFTS,
     EncodedSymbol,
     SymbolDuration,
     empty,
+    is_lower_position,
     nonote,
+    octaves_of_clef,
+    octaves_of_shift,
     sort_token_chords,
+    split_slur_and_beam,
+    transpose_octaves,
 )
 
 
@@ -76,6 +83,19 @@ class ConversionState:
         self.tremolo_state = "stop"
         self.volta_number = 1
         self.last_volta_measure = -10
+        # Octavas entre lo ESCRITO y lo que SUENA, por pentagrama (modelo 617):
+        #  - clef_octaves: claves con octava (clef_G2_8vb, ...). Duran hasta la
+        #    proxima clave del mismo pentagrama.
+        #  - shift_octaves: lineas de 8va/8vb. Duran hasta octaveShiftStop o
+        #    hasta el fin del renglon (igual que homr upstream: si el 8va sigue
+        #    en el renglon siguiente, el modelo lo vuelve a marcar ahi).
+        # Las alturas del modelo son siempre las escritas; en el MusicXML van
+        # las que suenan, que es lo que reproduce el player.
+        self.clef_octaves: dict[int, int] = {}
+        self.shift_octaves: dict[int, int] = {}
+
+    def octaves_for(self, staff: int) -> int:
+        return self.clef_octaves.get(staff, 0) + self.shift_octaves.get(staff, 0)
 
     def start_volta(self, measure_no: int) -> int:
         if measure_no == self.last_volta_measure + 1:
@@ -126,7 +146,7 @@ class SymbolChord:
         lower = []
         lower_is_only_rest = True
         for symbol in self.symbols:
-            if symbol.position == "upper":
+            if symbol.position.startswith("upper"):
                 upper.append(symbol)
             else:
                 lower.append(symbol)
@@ -174,7 +194,7 @@ def generate_xml(
 
 def _voice_has_two_staves(voice: list[EncodedSymbol]) -> bool:
     """True if any symbol uses the lower staff (e.g. piano left hand / bass clef)."""
-    return any(s.position == "lower" for s in voice)
+    return any(is_lower_position(s.position) for s in voice)
 
 
 def build_part(
@@ -233,6 +253,8 @@ def build_measures(
                         current_measure.add_child(note_xml)
             continue
         if rhythm == "newline":
+            # Un 8va termina con su renglon (ver ConversionState.shift_octaves)
+            stop_octave_shifts(current_measure, state)
             is_last_measure = group_no == len(groups) - 1
             if not is_last_measure:
                 current_measure.add_child(mxl.XMLPrint(new_system="yes"))
@@ -240,7 +262,7 @@ def build_measures(
             attributes = build_or_get_attributes(current_measure, last_attributes, force_new=True)
             for should_be_clef in group.symbols:
                 if should_be_clef.rhythm.startswith("clef"):
-                    build_clef(should_be_clef, attributes)
+                    build_clef(should_be_clef, attributes, state)
         elif rhythm.startswith("keySignature"):
             attributes = build_or_get_attributes(current_measure, last_attributes)
             build_key(symbol, attributes)
@@ -296,10 +318,18 @@ def build_measures(
             volta_number = state.stop_volta(measure_number)
             barline = build_or_get_barline(current_measure, "right")
             build_barline_ending(symbol, barline, volta_number)
+        elif rhythm in OCTAVE_SHIFTS or rhythm == OCTAVE_SHIFT_STOP:
+            build_octave_shift(symbol, current_measure, state)
+        elif rhythm.startswith("dynamic"):
+            # Dinamicas (p, f, sfz...) del modelo 617: no cambian lo que suena en
+            # el reproductor, asi que por ahora no se escriben.
+            pass
         else:
             eprint("Symbol isn't supported yet ", symbol)
 
     if len(current_measure.get_children()) > 0:
+        # Un 8va abierto al terminar la obra se cierra en su ultimo compas
+        stop_octave_shifts(current_measure, state)
         close_current_measure()
     return measures
 
@@ -405,7 +435,7 @@ def build_key(model_key: EncodedSymbol, attributes: mxl.XMLAttributes) -> None:
 
 
 def get_staff(symbol: EncodedSymbol) -> int:
-    return 2 if symbol.position == "lower" else 1
+    return 2 if is_lower_position(symbol.position) else 1
 
 
 def get_xml_voice(staff_num: int, rhythmic_layer: int) -> int:
@@ -491,14 +521,26 @@ def rebalance_measure_voices(measure: mxl.XMLMeasure) -> None:
                     voice_nodes[0].value_ = xml_voice
 
 
-def build_clef(model_clef: EncodedSymbol, attributes: mxl.XMLAttributes) -> None:
+def build_clef(
+    model_clef: EncodedSymbol,
+    attributes: mxl.XMLAttributes,
+    state: "ConversionState | None" = None,
+) -> None:
+    # "clef_G2" o, desde el modelo 617, tambien "clef_G2_8vb" (clave con octava)
     sign_and_line = model_clef.rhythm.split("_")[1]
     sign = sign_and_line[0]
     line = sign_and_line[1]
-    clef = mxl.XMLClef(number=get_staff(model_clef))
+    staff = get_staff(model_clef)
+    clef = mxl.XMLClef(number=staff)
     attributes.add_child(clef)
     clef.add_child(mxl.XMLSign(value_=sign))
-    clef.add_child(mxl.XMLLine(value_=int(line)))
+    if line.isdigit():
+        clef.add_child(mxl.XMLLine(value_=int(line)))
+    octaves = octaves_of_clef(model_clef.rhythm)
+    if octaves != 0:
+        clef.add_child(mxl.XMLClefOctaveChange(value_=octaves))
+    if state is not None:
+        state.clef_octaves[staff] = octaves
 
 
 def build_time_signature(
@@ -584,6 +626,10 @@ def build_articulations(
             notation.add_child(mxl.XMLArpeggiate())
         elif articulation == "accent":
             xml_articulations.append(mxl.XMLAccent())
+        elif articulation == "accentStrong":
+            xml_articulations.append(mxl.XMLStrongAccent())
+        elif articulation == "mordent":
+            xml_ornaments.append(mxl.XMLMordent())
         elif articulation == "arpeggiate":
             notation.add_child(mxl.XMLArpeggiate())
         elif articulation == "fermata":
@@ -614,8 +660,14 @@ def build_articulations(
             notation.add_child(mxl.XMLTied(type="start"))
         elif articulation == "tieStop":
             notation.add_child(mxl.XMLTied(type="stop"))
+        elif articulation.startswith("dynamic") or articulation in _DYNAMIC_MODIFIERS:
+            # Modificadores de dinamica del 617 (dolce, poco, ...): no se escriben
+            continue
         else:
-            raise ValueError("Unsupported articulation " + articulation)
+            # El 617 conoce mas articulaciones que este generador (mordent,
+            # spiccato, ...). Una desconocida se omite en vez de abortar TODA la
+            # partitura.
+            eprint("Unsupported articulation", articulation)
 
     if tuplet_mark != "":
         tuplet_xml = mxl.XMLTuplet(type=tuplet_mark)
@@ -635,6 +687,10 @@ def build_articulations(
 
 
 def build_slurs(note: mxl.XMLNote, slurs: str, slur_number: int) -> None:
+    # Desde el modelo 617 la rama de ligaduras trae tambien el estado de la
+    # barra de union (p. ej. "beamStart_slurStop"). Las barras no se escriben:
+    # MuseScore las deduce solo y el reproductor no las usa.
+    slurs, _beam = split_slur_and_beam(slurs)
     notations = note.get_children_of_type(mxl.XMLNotations)
     if notations:
         notation = notations[0]
@@ -680,6 +736,8 @@ def build_note_or_rest(
         eprint("WARNING note without pitch", model_note)
         note.add_child(mxl.XMLRest())
     else:
+        # Altura que SUENA: la escrita corrida por clave con octava y/o 8va
+        model_pitch = transpose_octaves(model_pitch, state.octaves_for(get_staff(model_note)))
         pitch = mxl.XMLPitch()
         pitch.add_child(mxl.XMLStep(value_=model_pitch[0]))
         pitch.add_child(mxl.XMLOctave(value_=int(model_pitch[1])))
@@ -698,7 +756,11 @@ def build_note_or_rest(
         base_duration = 1 if model_duration.kern == 0 else model_duration.kern
         duration_name = DURATION_NAMES[base_duration]
         note.add_child(mxl.XMLType(value_=duration_name))
-        note.add_child(mxl.XMLDuration(value_=int(model_duration.fraction * state.division)))
+        # Nunca 0: una figura muy corta con una division chica redondeaba a 0 y
+        # MusicXML exige duraciones positivas (igual que homr upstream).
+        note.add_child(
+            mxl.XMLDuration(value_=max(1, int(model_duration.fraction * state.division)))
+        )
     else:
         duration_name = DURATION_NAMES[0]
         note.add_child(mxl.XMLType(value_=duration_name))
@@ -722,6 +784,49 @@ def build_note_or_rest(
         build_slurs(note, model_note.slur, slur_number)
 
     return note
+
+
+_DYNAMIC_MODIFIERS = {
+    "piu", "dolce", "poco", "espress", "subito", "atempo", "leggiero", "pocopiu", "sempre",
+}
+
+
+def _octave_shift_direction(staff: int, shift_type: str) -> mxl.XMLDirection:
+    direction = mxl.XMLDirection(placement="above" if shift_type != "up" else "below")
+    direction_type = mxl.XMLDirectionType()
+    direction_type.add_child(mxl.XMLOctaveShift(type=shift_type, size=8))
+    direction.add_child(direction_type)
+    direction.add_child(mxl.XMLStaff(value_=staff))
+    return direction
+
+
+def build_octave_shift(
+    symbol: EncodedSymbol, measure: mxl.XMLMeasure, state: ConversionState
+) -> None:
+    """
+    Linea de 8va/8vb (modelo 617). En MusicXML el tipo nombra hacia donde se
+    DIBUJAN las notas: un 8va es "down". Las alturas siguientes de ese
+    pentagrama se corren a la que suena (ver build_note_or_rest).
+    """
+    staff = get_staff(symbol)
+    if state.shift_octaves.get(staff, 0) != 0:
+        measure.add_child(_octave_shift_direction(staff, "stop"))
+        state.shift_octaves[staff] = 0
+    if symbol.rhythm == OCTAVE_SHIFT_STOP:
+        return
+    octaves = octaves_of_shift(symbol.rhythm)
+    if octaves == 0:
+        eprint("Unknown octave shift", symbol)
+        return
+    measure.add_child(_octave_shift_direction(staff, "down" if octaves > 0 else "up"))
+    state.shift_octaves[staff] = octaves
+
+
+def stop_octave_shifts(measure: mxl.XMLMeasure, state: ConversionState) -> None:
+    for staff, octaves in list(state.shift_octaves.items()):
+        if octaves != 0:
+            measure.add_child(_octave_shift_direction(staff, "stop"))
+    state.shift_octaves = {}
 
 
 def build_multi_measure_rest(
@@ -751,7 +856,7 @@ def build_note_chord(
             note = note_loop
             result.append(build_note_or_rest(note, i, not is_first, state, note_chord.tuplet_mark))
             is_first = False
-        if i != len(sorted_durations) - 1 and group_duration > Fraction(0):
+        if i != len(sorted_durations) - 1 and int(group_duration * state.division) > 0:
             backup = mxl.XMLBackup()
             backup.add_child(mxl.XMLDuration(value_=int(group_duration * state.division)))
             result.append(backup)
@@ -759,7 +864,7 @@ def build_note_chord(
         final_duration = group_duration
 
     # Reset the position to match the chord position
-    if chord_duration < final_duration:
+    if int((final_duration - chord_duration) * state.division) > 0:
         backup = mxl.XMLBackup()
         backup.add_child(
             mxl.XMLDuration(value_=int((final_duration - chord_duration) * state.division))
@@ -849,7 +954,23 @@ def find_division_and_time_signature_nominator(voice: list[SymbolChord]) -> tupl
 
 
 def group_into_chords(voice: list[EncodedSymbol]) -> list[SymbolChord]:
-    return [SymbolChord(s) for s in sort_token_chords(voice)]
+    """
+    Agrupa los simbolos simultaneos (acordes). El modelo 617 a veces encadena
+    en el MISMO acorde una nota con algo que no es nota (8va, dinamica, clave):
+    esos se separan y van ANTES, cada uno en su grupo, para que se procesen por
+    su lado. Si quedaban adentro se escribian como notas: silencios falsos o
+    duraciones 0 (que ademas hacian fallar toda la partitura).
+    """
+    grupos: list[SymbolChord] = []
+    for simbolos in sort_token_chords(voice):
+        notas = [x for x in simbolos if x.rhythm.startswith(("note", "rest"))]
+        otros = [x for x in simbolos if not x.rhythm.startswith(("note", "rest"))]
+        if notas and otros:
+            grupos.extend(SymbolChord([x]) for x in otros)
+            grupos.append(SymbolChord(notas))
+        else:
+            grupos.append(SymbolChord(simbolos))
+    return grupos
 
 
 class TupletParser:

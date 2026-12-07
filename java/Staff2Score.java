@@ -8,10 +8,13 @@ import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.OrtSession.SessionOptions;
 import com.musicomr.app.LiteRTModel;
+import com.musicomr.app.OnnxEncoder;
 
 public class Staff2Score {
     private OrtEnvironment env;
+    // Encoder: uno de los dos, segun la extension del archivo (ver load()).
     private LiteRTModel encoder;
+    private OnnxEncoder onnxEncoder;
     private OrtSession decoder;
     private static final int NUM_CACHE_LAYERS = 32;
     private static final int CACHE_HEADS = 8;
@@ -123,9 +126,16 @@ public class Staff2Score {
     }
 
     public void load(String path_encoder, String path_decoder, String threads) throws Exception{
-        // Load Encoder
-        this.encoder = new LiteRTModel();
-        this.encoder.load(path_encoder, Integer.parseInt(threads));
+        // Load Encoder. El modelo 617 viene en ONNX (int8); el 414 era .tflite.
+        // Se decide por la extension para poder volver a un modelo viejo sin
+        // tocar codigo.
+        if (path_encoder.endsWith(".onnx")) {
+            this.onnxEncoder = new OnnxEncoder();
+            this.onnxEncoder.load(path_encoder, Integer.parseInt(threads));
+        } else {
+            this.encoder = new LiteRTModel();
+            this.encoder.load(path_encoder, Integer.parseInt(threads));
+        }
 
         // Load Decoder
         this.env = OrtEnvironment.getEnvironment();
@@ -134,14 +144,23 @@ public class Staff2Score {
 
         HashMap<String, String> xnnpack = new HashMap<String, String>();
         xnnpack.put("intra_op_num_threads", threads);
-        options.addXnnpack(xnnpack);
+        // XNNPACK solo existe en el build de onnxruntime para Android. Si no
+        // esta disponible (otro build, o un dispositivo donde falla), se sigue
+        // en CPU comun en vez de no poder cargar el modelo.
+        try {
+            options.addXnnpack(xnnpack);
+        } catch (OrtException e) {
+            options.setIntraOpNumThreads(Integer.parseInt(threads));
+        }
 
         this.decoder = env.createSession(path_decoder, options); 
         options.close();
     }
 
     public long[][] run(FloatBuffer image) throws Exception{
-        float[] context = this.encoder.runFloat(image);
+        float[] context = (this.onnxEncoder != null)
+                ? this.onnxEncoder.runFloat(image)
+                : this.encoder.runFloat(image);
         return decode(context);
     }
 
@@ -307,8 +326,15 @@ public class Staff2Score {
         return token_output;
     }
 
-    public void unload_model() throws OrtException {
-        this.encoder.close();
+    public void unload_model() throws Exception {
+        if (this.encoder != null) {
+            this.encoder.close();
+            this.encoder = null;
+        }
+        if (this.onnxEncoder != null) {
+            this.onnxEncoder.close();
+            this.onnxEncoder = null;
+        }
         this.decoder.close();
     }
 }

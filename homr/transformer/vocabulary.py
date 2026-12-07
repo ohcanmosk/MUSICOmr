@@ -9,6 +9,73 @@ from homr.simple_logging import eprint
 
 nonote = "."
 empty = "_"  # used for decorations on note, if there is no decoration
+MULTIREST = "rest_2m"  # all multirests, the digit reader reads the number of measures
+
+VALID_TIME_SIGNATURE_DENOMINATORS = [1, 2, 3, 4, 6, 8, 12, 16, 32, 48]
+DYNAMICS = [
+    "pppp",
+    "ppp",
+    "pp",
+    "p",
+    "mp",
+    "mf",
+    "f",
+    "ff",
+    "fff",
+    "sfz",
+    "sffz",
+    "fp",
+    "sf",
+    "fz",
+    "rf",
+    "rfz",
+    "sfp",
+    "empty",
+]
+DYNAMICS_MODIFIER = [
+    "piu",
+    "dolce",
+    "poco",
+    "espress",
+    "subito",
+    "atempo",
+    "leggiero",
+    "pocopiu",
+    "sempre",
+]
+
+
+# Clefs with a small 8 above (8va) or below (8vb). Pitches are always the written
+# pitches, music_xml_generator converts them into sounding pitches.
+OCTAVE_CLEFS = ["clef_G2_8vb", "clef_G2_8va", "clef_F4_8vb", "clef_F4_8va"]
+# An octave shift lasts until octaveShiftStop or the end of the staff.
+OCTAVE_SHIFTS = ["octaveShift_8va", "octaveShift_8vb"]
+OCTAVE_SHIFT_STOP = "octaveShiftStop"
+
+
+def octaves_of_clef(clef: str) -> int:
+    """Octaves between written and sounding pitch, e.g. -1 for clef_G2_8vb."""
+    if clef.endswith("_8vb"):
+        return -1
+    if clef.endswith("_8va"):
+        return 1
+    return 0
+
+
+def octaves_of_shift(shift: str) -> int:
+    """Octaves between written and sounding pitch, e.g. 1 for octaveShift_8va."""
+    if shift == "octaveShift_8va":
+        return 1
+    if shift == "octaveShift_8vb":
+        return -1
+    return 0
+
+
+def transpose_octaves(pitch: str, octaves: int) -> str:
+    """Moves a pitch like C4 by whole octaves."""
+    if octaves == 0 or len(pitch) != 2 or not pitch[1].isdigit():
+        return pitch
+    return pitch[0] + str(int(pitch[1]) + octaves)
 
 
 def build_dict(tokens: Iterable[str]) -> dict[str, int]:
@@ -44,13 +111,17 @@ def build_rhythm() -> dict[str, int]:
     rhythm.extend([f"clef_F{c}" for c in range(3, 6)])
     rhythm.extend([f"clef_C{c}" for c in range(1, 6)])
     rhythm.extend([f"clef_G{c}" for c in range(1, 3)])
+    rhythm.append("clef_TAB5")
 
     # signatures
     rhythm.extend([f"keySignature_{c}" for c in range(-7, 8)])
-    rhythm.extend([f"timeSignature/{c}" for c in [1, 2, 3, 4, 6, 8, 12, 16, 32, 48]])
+    rhythm.extend([f"timeSignature/{c}" for c in VALID_TIME_SIGNATURE_DENOMINATORS])
 
     # rhythm, kern durations are based on https://www.humdrum.org/rep/kern/
-    rhythm.extend([f"rest_{c}m" for c in range(2, 11)])  # multirests
+    # Multirests: the datasets only use rest_2m (MULTIREST), the digit reader
+    # reads the number of measures. Remove rest_3m to rest_10m and rename rest_2m
+    # to multirest with the next training which changes the vocabulary.
+    rhythm.extend([f"rest_{c}m" for c in range(2, 11)])
     kern_base_durations = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 32, 64, 128]  # 128, 256, 512
     dots = ["", ".", ".."]
     grace = ["", "G"]
@@ -67,17 +138,13 @@ def build_rhythm() -> dict[str, int]:
     rhythm.extend([f"rest_{d}" for d in irregular_durations])
 
     # Dynamics
-    # rhythm.extend(
-    #    [f"dynamic_{d}" for d in ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"]]
-    # )
-    # rhythm.extend(
-    #    [
-    #        "crescendoStart",
-    #        "crescendoEnd",
-    #        "diminuendoStart",
-    #        "diminuendoEnd",
-    #    ]
-    # )
+    rhythm.extend([f"dynamic_{d}" for d in DYNAMICS])
+
+    # Octave clefs and octave shifts. Appended last so the indices of the
+    # tokens above stay the same and existing weights can be fine-tuned.
+    rhythm.extend(OCTAVE_CLEFS)
+    rhythm.extend(OCTAVE_SHIFTS)
+    rhythm.append(OCTAVE_SHIFT_STOP)
 
     return build_dict(rhythm)
 
@@ -91,8 +158,40 @@ def build_position() -> dict[str, int]:
     """
     The staff position, applies to notes, rests and clefs
     """
-    positions = [nonote, "upper", "lower"]
+    positions = [nonote, "upper", "upper2", "lower", "lower2"]
     return build_dict(positions)
+
+
+def is_lower_position(position: str) -> bool:
+    return position.startswith("lower")
+
+
+def is_upper_or_has_no_position(position: str) -> bool:
+    return not is_lower_position(position)
+
+
+def _split_articulations(articulation: str) -> list[str]:
+    """Split combined articulations while keeping dynamic modifiers intact.
+
+    Dynamic modifiers use the ``dynamic_`` prefix as part of their vocabulary
+    token (for example ``dynamic_dolce``), so that underscore is not a
+    separator.
+    """
+    parts = [part for part in articulation.split("_") if part]
+    result: list[str] = []
+    index = 0
+    while index < len(parts):
+        if (
+            parts[index] == "dynamic"
+            and index + 1 < len(parts)
+            and parts[index + 1] in DYNAMICS_MODIFIER
+        ):
+            result.append(f"dynamic_{parts[index + 1]}")
+            index += 2
+        else:
+            result.append(parts[index])
+            index += 1
+    return result
 
 
 def build_articulation() -> dict[str, int]:
@@ -102,6 +201,7 @@ def build_articulation() -> dict[str, int]:
     # so we use it to define this list
     articulations_lieder = [
         "accent",
+        "accent_accentStrong",
         "accent_arpeggiate",
         "accent_arpeggiate_fermata",
         "accent_arpeggiate_staccato",
@@ -109,19 +209,39 @@ def build_articulation() -> dict[str, int]:
         "accent_breathMark",
         "accent_breathMark_fermata",
         "accent_fermata",
-        "accent_fermata_staccato",
+        "accent_fermata_tremolo",
         "accent_staccatissimo",
         "accent_staccato",
         "accent_staccato_tenuto",
+        "accent_staccato_tremolo",
+        "accent_staccato_trill",
         "accent_tenuto",
         "accent_tremolo",
         "accent_trill",
-        "accent_fermata_trill",
+        "accentStrong",
+        "accentStrong_arpeggiate",
+        "accentStrong_arpeggiate_fermata",
+        "accentStrong_arpeggiate_staccato",
+        "accentStrong_arpeggiate_tenuto",
+        "accentStrong_breathMark",
+        "accentStrong_breathMark_fermata",
+        "accentStrong_fermata",
+        "accentStrong_fermata_tremolo",
+        "accentStrong_staccatissimo",
+        "accentStrong_staccato",
+        "accentStrong_staccato_tenuto",
+        "accentStrong_staccato_tremolo",
+        "accentStrong_staccato_trill",
+        "accentStrong_tenuto",
+        "accentStrong_tremolo",
+        "accentStrong_trill",
         "arpeggiate",
-        "arpeggiate_breathMark_fermata",
+        "arpeggiate_breathMark",
         "arpeggiate_fermata",
         "arpeggiate_fermata_staccato",
+        "arpeggiate_fermata_tenuto",
         "arpeggiate_staccatissimo",
+        "arpeggiate_staccatissimo_staccato",
         "arpeggiate_staccato",
         "arpeggiate_staccato_tenuto",
         "arpeggiate_tenuto",
@@ -132,38 +252,85 @@ def build_articulation() -> dict[str, int]:
         "breathMark_fermata_tenuto",
         "breathMark_staccato",
         "breathMark_tenuto",
-        "breathMark_trill",
         "breathMark_tremolo",
-        "breathMark_staccato_tenuto",
+        "breathMark_trill",
         "fermata",
         "fermata_staccato",
-        "fermata_staccato_tenuto",
         "fermata_tenuto",
         "fermata_tremolo",
         "fermata_trill",
         "fermata_turn",
-        "spiccato",
+        "mordent",
         "staccatissimo",
+        "staccatissimo_staccato",
+        "staccatissimo_staccato_tenuto",
+        "staccatissimo_staccato_tenuto_trill",
+        "staccatissimo_tenuto",
         "staccato",
         "staccato_tenuto",
         "staccato_tremolo",
         "staccato_trill",
         "staccato_turn",
         "tenuto",
+        "tenuto_tremolo",
+        "tenuto_trill",
         "tremolo",
         "trill",
+        "trill_turn",
         "turn",
     ]
 
     articulation.extend(articulations_lieder)
+    articulation.extend([f"dynamic_{d}" for d in DYNAMICS_MODIFIER])
+
+    # Combinations found in PDMX and Lieder. Appended last so the indices
+    # of the tokens above stay the same.
+    articulation.extend(
+        [
+            "accent_accentStrong_tremolo",
+            "accent_arpeggiate_staccatissimo",
+            "accent_fermata_trill",
+            "fermata_mordent_staccato_trill",
+            "fermata_staccatissimo",
+            "mordent_staccato",
+            "mordent_trill",
+        ]
+    )
 
     return build_dict(articulation)
 
 
+SLURS = ["slurStart_slurStop", "slurStart", "slurStop"]
+# State of the primary beam of a note. Secondary beams follow from the durations.
+BEAMS = ["beamStart", "beamContinue", "beamStop"]
+
+
 def build_slur() -> dict[str, int]:
+    """
+    Slurs and beams share a branch. Beams are appended last so the indices
+    of the slurs stay the same.
+    """
     slur = [nonote, empty]
-    slur.extend(["slurStart_slurStop", "slurStart", "slurStop"])
+    slur.extend(SLURS)
+    for beam in BEAMS:
+        slur.append(beam)
+        slur.extend(f"{beam}_{s}" for s in SLURS)
     return build_dict(slur)
+
+
+def is_beamable(symbol: "EncodedSymbol") -> bool:
+    """Notes of an eighth or shorter can have a beam."""
+    return symbol.rhythm.startswith("note") and symbol.get_duration().kern >= 8
+
+
+def split_slur_and_beam(value: str) -> tuple[str, str]:
+    """Splits the value of the slur branch, e.g. into ("slurStart", "beamStop")."""
+    if value in (nonote, empty):
+        return value, empty
+    parts = value.split("_")
+    beams = [p for p in parts if p in BEAMS]
+    slurs = [p for p in parts if p not in BEAMS]
+    return str.join("_", slurs) or empty, beams[0] if beams else empty
 
 
 def build_pitch() -> dict[str, int]:
@@ -175,7 +342,7 @@ def build_pitch() -> dict[str, int]:
 
 
 def has_rhythm_symbol_a_position(rhythm: str) -> bool:
-    return rhythm.startswith(("note", "rest", "clef"))
+    return rhythm.startswith(("note", "rest", "clef", "dynamic", "octaveShift"))
 
 
 class Vocabulary:
@@ -233,7 +400,7 @@ def kern_to_symbol_duration(kern: str) -> SymbolDuration:
     """
     if kern.endswith("m"):
         # Multirest
-        SymbolDuration(Fraction(1), 0, 1, 1, 4)
+        return SymbolDuration(Fraction(1), 0, 1, 1, 4)
 
     # Extract numeric prefix (can be > 1 digit)
     i = 0
@@ -293,10 +460,9 @@ class EncodedSymbol:
         # this ordering can be used to reject cases where attention-based coordinates
         # violate monotonic scan constraints and are therefore unreliable.
         self.coordinates = coordinates
+        # The coordinates mapped back to the image which was given to homr as input
+        self.image_coordinates: tuple[float, float] | None = None
         self._duration: SymbolDuration | None = None
-
-    def is_control_symbol(self) -> bool:
-        return self.rhythm in ("BOS", "EOS", "PAD")
 
     def is_tuplet(self) -> bool:
         no_tuplet = self.remove_tuplet()
@@ -304,7 +470,8 @@ class EncodedSymbol:
 
     def remove_tuplet(self) -> "EncodedSymbol":
         match = re.match(r"(note|rest)_(\d+)(.*)", self.rhythm)
-        if not match:
+        # The number of a multirest, e.g. rest_5m, is a count of measures
+        if not match or match[3] == "m":
             return self
         duration = int(match[2])
         if duration % 3 == 0:
@@ -327,10 +494,10 @@ class EncodedSymbol:
         return result
 
     def to_upper_position(self) -> "EncodedSymbol":
-        if self.position != "lower":
+        if is_upper_or_has_no_position(self.position):
             return self
         result = copy.copy(self)
-        result.position = "upper"
+        result.position = self.position.replace("lower", "upper")
         return result
 
     def is_valid(self) -> bool:
@@ -344,7 +511,7 @@ class EncodedSymbol:
     def add_articulations(self, articulations: list[str]) -> "EncodedSymbol":
         all_articulations = []
         all_articulations.extend(articulations)
-        all_articulations.extend([a for a in self.articulation.split("_") if a])
+        all_articulations.extend(_split_articulations(self.articulation))
         result = copy.copy(self)
         result.articulation = str.join("_", sorted(all_articulations))
         return result
@@ -364,9 +531,7 @@ class EncodedSymbol:
             return [], copy.copy(self)
         stripped = []
         remaining = []
-        for articulation in self.articulation.split("_"):
-            if not articulation:
-                continue
+        for articulation in _split_articulations(self.articulation):
             if remove_all or articulation in to_be_removed:
                 stripped.append(articulation)
             else:
@@ -418,6 +583,9 @@ class EncodedSymbol:
         self._duration = duration
         return duration
 
+    def is_control_symbol(self) -> bool:
+        return self.rhythm in ("BOS", "EOS", "PAD")
+
     def __str__(self) -> str:
         return str.join(
             " ", (self.rhythm, self.pitch, self.lift, self.articulation, self.slur, self.position)
@@ -462,7 +630,7 @@ def _remove_redudant_clefs_keys_and_time_signatures(
         result = []
         for symbol in chord:
             if symbol.rhythm.startswith("clef"):
-                if symbol.position == "upper":
+                if is_upper_or_has_no_position(symbol.position):
                     if symbol.rhythm != clef_upper:
                         clef_upper = symbol.rhythm
                         result.append(symbol)
@@ -500,31 +668,16 @@ def _remove_duplicated_piches(chord: list[EncodedSymbol]) -> list[EncodedSymbol]
     return [by_pitch[s] for s in order_of_appearance]
 
 
-def _can_be_stacked(symbol: EncodedSymbol) -> bool:
-    """
-    Whether a "chord" marker may absorb this symbol into the previous chord.
-
-    Only notes and rests can be stacked. This guard matters because the model
-    sometimes emits a stray "chord" marker right before a structural token such
-    as a barline. Absorbing it would hide that token inside a note group, and
-    since build_measures() only inspects group.symbols[0] the token would be
-    silently dropped -- for a barline that means two measures get merged into
-    one and the whole measure numbering shifts from there on.
-    """
-    return symbol.rhythm.startswith(("note", "rest"))
-
-
 def _group_into_chords(symbols: list[EncodedSymbol]) -> list[list[EncodedSymbol]]:
     chords: list[list[EncodedSymbol]] = []
     is_in_chord = False
     for symbol in symbols:
         if symbol.rhythm == "chord":
             is_in_chord = True
-        elif is_in_chord and len(chords) > 0 and _can_be_stacked(symbol):
+        elif is_in_chord and len(chords) > 0:
             chords[-1].append(symbol)
             is_in_chord = False
         else:
-            is_in_chord = False
             chords.append([symbol])
     return chords
 
@@ -605,14 +758,25 @@ def _fix_over_eager_tuplets(chords: list[list[EncodedSymbol]]) -> list[list[Enco
 def _only_keep_lower_staff_if_there_is_a_clef(
     chords: list[list[EncodedSymbol]],
 ) -> list[list[EncodedSymbol]]:
+    """
+    Decided per staff line, as a voice can join single staffs and grand staffs.
+    """
     has_lower_clef = False
+    line_start = 0
     all_results = []
     for i, chord in enumerate(chords):
+        if any(symbol.rhythm == "newline" for symbol in chord):
+            has_lower_clef = False
+            line_start = i + 1
         result = []
         for symbol in chord:
             if has_lower_clef:
                 result.append(symbol)
-            elif i < 5 and symbol.rhythm.startswith("clef") and symbol.position == "lower":
+            elif (
+                i - line_start < 5  # noqa: PLR2004
+                and symbol.rhythm.startswith("clef")
+                and is_lower_position(symbol.position)
+            ):
                 has_lower_clef = True
                 result.append(symbol)
             else:
@@ -644,13 +808,12 @@ def sort_token_chords(
     for symbol in symbols:
         if symbol.rhythm == "chord":
             is_in_chord = True
-        elif is_in_chord and len(chords) > 0 and _can_be_stacked(symbol):
+        elif is_in_chord and len(chords) > 0:
             if keep_chord_symbol:
                 chords[-1].append(EncodedSymbol("chord"))
             chords[-1].append(symbol)
             is_in_chord = False
         else:
-            is_in_chord = False
             chords.append([symbol])
 
     return [sorted(chord) for chord in chords]

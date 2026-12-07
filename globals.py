@@ -79,6 +79,19 @@ class AppData:
             # con el argmax horneado: ver homr/main.py:_MODEL_SOURCES.
             "decoder_414_logits.zip": "0ccb522f453d51136a0ea45d552462df93de79863e543a71e3dcb31a24283749",
             "decoder_414_int8.zip": "1d0c29a5be7b52a35dc6a1d1d43282e95ce1297e8de656540eecd3ee99201060",
+            # Modelo 617 (release propio modelos-v2 y respaldo de homr upstream)
+            "encoder_617_int8.zip": (
+                "399c2a2fd8e44ed1e13dabaf9c66b2cc843e32d244c2831026d8bc2f1061451d"
+            ),
+            "decoder_617_logits.zip": (
+                "e097d4a21f2db2d3f1c7121c69417d7b3a2d906c9f320f22b612c2bf111a1a32"
+            ),
+            "encoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.zip": (
+                "788a5a12836a4ec650ce1003f804ca9bcedfef748a2731bae403fd7be950cf89"
+            ),
+            "decoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.zip": (
+                "92de68e9e5c83164e23c65b8e07f6ace3cc8df86eac26635bceeed7e6a33c978"
+            ),
         }
 
         # Load data
