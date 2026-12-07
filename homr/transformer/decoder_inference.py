@@ -47,12 +47,14 @@ class ScoreDecoder:
 
         # Hay DOS variantes del decoder dando vueltas y hay que soportar las dos:
         #
-        #  - la que publica homr upstream devuelve los LOGITS crudos
+        #  - la de LOGITS (decoder_414_logits del release propio, generada desde
+        #    la de Andromr quitandole el argmax) devuelve los logits crudos
         #    (out_rhythms con forma [1, 1, 259], float): el argmax queda del lado
         #    de Python.
-        #  - la que descarga esta app (decoder_<v>_int8.onnx del release de
-        #    Andromr) trae el argmax HORNEADO en el grafo y devuelve directamente
-        #    el token elegido (out_rhythms con forma [1], int64).
+        #  - la de Andromr (decoder_414_int8.onnx), que se baja como respaldo si
+        #    la anterior no esta disponible (ver homr/main.py:_MODEL_SOURCES),
+        #    trae el argmax HORNEADO en el grafo y devuelve directamente el token
+        #    elegido (out_rhythms con forma [1], int64).
         #
         # Con la segunda no se puede saber que otras opciones barajo el modelo en
         # cada paso, y sin eso no hay forma de reintentar por la segunda mejor

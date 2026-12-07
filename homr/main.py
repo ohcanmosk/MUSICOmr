@@ -379,38 +379,86 @@ def detect_staffs_in_image(
     return multi_staffs, predictions.preprocessed, debug, bar_line_boxes, predictions.original
 
 
-# Modelos que NO salen del release de Andromr (ver download_weights).
+# De donde se descargan los modelos. Cada modelo tiene una LISTA de fuentes en
+# orden de preferencia: si una falla (404, sin red, hash distinto) se prueba la
+# siguiente. Antes habia una sola URL por modelo y, cuando homr upstream saco el
+# decoder 414 con logits de su release, una instalacion nueva quedaba sin poder
+# reconocer partituras.
 #
-# El decoder se toma del release de homr upstream porque esa version expone los
-# LOGITS del grafo, mientras que la de Andromr trae el argmax horneado y solo
-# devuelve el token elegido. Son el mismo modelo por lo demas: misma version
-# 414, mismo tamanio y ambos cuantizados a int8 (se comprobaron los nodos de
-# cuantizacion de los dos archivos). Sin los logits no hay forma de reintentar
-# por la segunda mejor opcion cuando la decodificacion se desvia.
-_MODEL_OVERRIDES = {
-    "decoder_414_logits": {
-        "url": (
-            "https://github.com/liebharc/homr/releases/download/onnx_checkpoints/"
-            "decoder_pytorch_model_414-79aec9b6b66de2281972c9d4f9c606f3f84c9cd1.zip"
-        ),
-        # Nombre del .onnx DENTRO del zip: hay que renombrarlo al que espera
-        # homr/transformer/configs.py.
-        "extracted_name": (
-            "decoder_pytorch_model_414-79aec9b6b66de2281972c9d4f9c606f3f84c9cd1.onnx"
-        ),
-    },
+# Release propio: aloja copias de los tres modelos, para no depender de releases
+# ajenos que pueden desaparecer. Requiere que el repo sea PUBLICO (desde un repo
+# privado la app no puede descargar). Mientras no este publicado, esa fuente da
+# 404 y se pasa sola a la siguiente.
+_RELEASE_PROPIO = "https://github.com/ohcanmosk/MUSICOmr/releases/download/modelos-v1/"
+_RELEASE_ANDROMR = "https://github.com/aicelen/Andromr/releases/download/v1.0/"
+
+# hash_key: clave en AppData.hashes (globals.py) del zip de ESA fuente.
+# extracted_name: nombre del archivo dentro del zip, si no coincide con el que
+#   espera configs.py (se renombra despues de descomprimir).
+_MODEL_SOURCES = {
+    "segnet_308_int8": [
+        {"url": _RELEASE_PROPIO + "segnet_308_int8.zip", "hash_key": "segnet_308_int8.zip"},
+        {"url": _RELEASE_ANDROMR + "segnet_308_int8.zip", "hash_key": "segnet_308_int8.zip"},
+    ],
+    "encoder_414_int8": [
+        {"url": _RELEASE_PROPIO + "encoder_414_int8.zip", "hash_key": "encoder_414_int8.zip"},
+        {"url": _RELEASE_ANDROMR + "encoder_414_int8.zip", "hash_key": "encoder_414_int8.zip"},
+    ],
+    # Decoder con LOGITS: permite reintentar por la segunda mejor opcion cuando la
+    # decodificacion se desvia (ver decoder_inference.py y staff_parsing.py).
+    #
+    # El de nuestro release se genero a partir del decoder_414_int8 de Andromr
+    # sacandole del grafo los ArgMax+Squeeze finales: es el MISMO modelo y se
+    # verifico que el argmax de sus logits da exactamente los mismos tokens (y
+    # la misma cache) que el original en todos los pasos.
+    #
+    # Ultimo recurso: el decoder de Andromr tal cual, con el argmax horneado.
+    # decoder_inference.py detecta solo que no trae logits (has_logits) y
+    # funciona igual, solo que sin el reintento por segunda opcion.
+    "decoder_414_logits": [
+        {"url": _RELEASE_PROPIO + "decoder_414_logits.zip", "hash_key": "decoder_414_logits.zip"},
+        {
+            "url": _RELEASE_ANDROMR + "decoder_414_int8.zip",
+            "hash_key": "decoder_414_int8.zip",
+            "extracted_name": "decoder_414_int8.onnx",
+        },
+    ],
 }
+
+
+def _descargar_modelo(model: str) -> bool:
+    """Prueba las fuentes de un modelo en orden. True si alguna funciono."""
+    base_name = os.path.basename(model).split(".")[0]
+    fuentes = _MODEL_SOURCES.get(
+        base_name, [{"url": _RELEASE_ANDROMR + base_name + ".zip", "hash_key": base_name + ".zip"}]
+    )
+    destination_dir = os.path.dirname(model)
+    for fuente in fuentes:
+        downloaded_zip = os.path.join(destination_dir, fuente["hash_key"])
+        try:
+            eprint(f"Downloading {base_name} from {fuente['url']}")
+            if not download_utils.download_file(fuente["url"], downloaded_zip, fuente["hash_key"]):
+                continue
+            download_utils.unzip_file(downloaded_zip, destination_dir)
+            # Si el zip trae el archivo con OTRO nombre, se renombra al que espera
+            # configs.py; si no, la app lo seguiria viendo como faltante y lo
+            # volveria a descargar en cada arranque.
+            extraido = os.path.join(destination_dir, fuente.get("extracted_name", ""))
+            if fuente.get("extracted_name") and os.path.exists(extraido) and extraido != model:
+                os.replace(extraido, model)
+            if os.path.exists(model):
+                return True
+        except Exception as e:
+            eprint(f"Download of {base_name} from {fuente['url']} failed: {e}")
+        finally:
+            if os.path.exists(downloaded_zip):
+                os.remove(downloaded_zip)
+    return False
 
 
 def download_weights(pytest: bool = False) -> tuple[bool, str]:
     try:
         error_occured = False
-        # Los pesos de los modelos (segmentacion + transformer) se descargan del
-        # release de GitHub del proyecto Andromr original (aicelen), no de un
-        # release propio de este fork: ahi es donde estan efectivamente alojados
-        # los binarios. Si ese release deja de existir algun dia, esta descarga
-        # se rompe y hay que resubir los mismos modelos a un release propio.
-        base_url = "https://github.com/aicelen/Andromr/releases/download/v1.0/"
         missing_models = check_for_missing_models(pytest=pytest)
 
         # if we run it inside a test it should not just skip the models
@@ -421,30 +469,8 @@ def download_weights(pytest: bool = False) -> tuple[bool, str]:
 
         eprint("Downloading", len(missing_models), "models - this is only required once")
         for idx, model in enumerate(missing_models):
-            base_name = os.path.basename(model).split(".")[0]
-            print(base_name)
-            eprint(f"Downloading {base_name}")
-            try:
-                zip_name = base_name + ".zip"
-                override = _MODEL_OVERRIDES.get(base_name)
-                download_url = override["url"] if override else base_url + zip_name
-                downloaded_zip = os.path.join(os.path.dirname(model), zip_name)
-                if download_utils.download_file(download_url, downloaded_zip, zip_name):
-                    destination_dir = os.path.dirname(model)
-                    download_utils.unzip_file(downloaded_zip, destination_dir)
-                    # El zip de un modelo con override trae el .onnx con OTRO
-                    # nombre (el del release de origen): se renombra al que
-                    # espera configs.py, si no la app lo seguiria viendo como
-                    # faltante y lo volveria a descargar en cada arranque.
-                    if override:
-                        extraido = os.path.join(destination_dir, override["extracted_name"])
-                        if os.path.exists(extraido) and extraido != model:
-                            os.replace(extraido, model)
-                else:
-                    error_occured = True
-            finally:
-                if os.path.exists(downloaded_zip):
-                    os.remove(downloaded_zip)
+            if not _descargar_modelo(model):
+                error_occured = True
 
             appdata.downloaded_assets = f"Downloaded {idx + 1} of {len(missing_models)}"
 
