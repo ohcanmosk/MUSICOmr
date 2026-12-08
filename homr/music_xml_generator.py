@@ -272,54 +272,46 @@ def build_measures(
         elif rhythm.startswith("timeSignature"):
             attributes = build_or_get_attributes(current_measure, last_attributes)
             build_time_signature(symbol, attributes, state)
-        elif "barline" in rhythm:
-            if rhythm != "barline":
-                # Standard barlines don't need extra handling
-                barline = build_or_get_barline(current_measure, "right")
-                build_barline_style(symbol, barline)
-            
-            # --- AQUÍ INTEGRAMOS EL EXPORTADOR DE COORDENADAS ---
-            # 'symbol' o el objeto de la caja contenedora real tiene el bounding box
-            if hasattr(symbol, 'rotated_bbox'):
-                export_measure_coordinates(
-                    measure_number=measure_number,
-                    rotated_bbox=symbol.rotated_bbox
-                )
-            # ----------------------------------------------------
-
-            close_current_measure()
-            measure_number += 1
-            current_measure = mxl.XMLMeasure(number=str(measure_number))
-        elif rhythm == "repeatStart":
-            close_current_measure()
-            measure_number += 1
-            current_measure = mxl.XMLMeasure(number=str(measure_number))
-
-            barline = build_or_get_barline(current_measure, "right")
-            build_repeat(symbol, barline)
-        elif rhythm == "repeatEnd":
-            barline = build_or_get_barline(current_measure, "right")
-            build_repeat(symbol, barline)
-
-            close_current_measure()
-            measure_number += 1
-            current_measure = mxl.XMLMeasure(number=str(measure_number))
-        elif rhythm == "repeatEndStart":
-            barline = build_or_get_barline(current_measure, "right")
-            build_repeat(EncodedSymbol("repeatEnd"), barline)
-
-            close_current_measure()
-            measure_number += 1
-            current_measure = mxl.XMLMeasure(number=str(measure_number))
-            barline = build_or_get_barline(current_measure, "right")
-            build_repeat(EncodedSymbol("repeatStart"), barline)
+        elif "barline" in rhythm or rhythm in _REPEATS:
+            # Barras y repeticiones (como homr upstream). Una marca que termina un
+            # compas va a su barra derecha y lo cierra. Si el compas actual todavia
+            # no tiene notas (la marca esta al principio del renglon o justo despues
+            # de otra: "repeatEnd voltaStop barline", "doublebarline repeatStart")
+            # pertenece al compas ANTERIOR. Antes cada marca cerraba un compas
+            # aparte: quedaban compases vacios y las casillas 1a/2a corridas uno.
+            right, left = _REPEATS.get(rhythm, (rhythm, None))
+            if right is not None:
+                is_empty_pickup = "barline" in rhythm and not measures
+                if is_empty_pickup or _has_notes(current_measure):
+                    ending = current_measure
+                else:
+                    ending = measures[-1] if measures else None
+                if ending is not None and right != "barline":  # la barra simple no se escribe
+                    barline = build_or_get_barline(ending, "right")
+                    if right == "repeatEnd":
+                        build_repeat(EncodedSymbol("repeatEnd"), barline)
+                    else:
+                        build_barline_style(EncodedSymbol(right), barline)
+                if ending is current_measure:
+                    close_current_measure()
+                    measure_number += 1
+                    current_measure = mxl.XMLMeasure(number=str(measure_number))
+            elif _has_notes(current_measure):
+                # "|:" sin barra antes: la seccion repetida empieza en el compas siguiente
+                close_current_measure()
+                measure_number += 1
+                current_measure = mxl.XMLMeasure(number=str(measure_number))
+            if left is not None:
+                build_repeat(EncodedSymbol("repeatStart"), build_or_get_barline(current_measure, "left"))
         elif rhythm.startswith("voltaStart"):
             volta_number = state.start_volta(measure_number)
             barline = build_or_get_barline(current_measure, "left")
             build_barline_ending(symbol, barline, volta_number)
         elif rhythm.startswith(("voltaStop", "voltaDiscontinue")):
-            volta_number = state.stop_volta(measure_number)
-            barline = build_or_get_barline(current_measure, "right")
+            # El fin de una casilla llega DESPUES de la barra que cerro su ultimo compas
+            stopped = current_measure if _has_notes(current_measure) or not measures else measures[-1]
+            volta_number = state.stop_volta(int(stopped.number))
+            barline = build_or_get_barline(stopped, "right")
             build_barline_ending(symbol, barline, volta_number)
         elif rhythm in OCTAVE_SHIFTS or rhythm == OCTAVE_SHIFT_STOP:
             build_octave_shift(symbol, current_measure, state)
@@ -416,6 +408,19 @@ def build_or_get_attributes(
     attributes = mxl.XMLAttributes()
     measure.add_child(attributes)
     return attributes
+
+
+# Repeticiones: (marca para la barra DERECHA del compas que cierra, o None si no
+# cierra ninguno; marca para la barra IZQUIERDA del compas siguiente)
+_REPEATS: dict[str, tuple[str | None, str | None]] = {
+    "repeatStart": (None, "repeatStart"),
+    "repeatEnd": ("repeatEnd", None),
+    "repeatEndStart": ("repeatEnd", "repeatStart"),
+}
+
+
+def _has_notes(measure: mxl.XMLMeasure) -> bool:
+    return len(measure.get_children_of_type(mxl.XMLNote)) > 0
 
 
 def build_or_get_barline(measure: mxl.XMLMeasure, location: str) -> mxl.XMLBarline:

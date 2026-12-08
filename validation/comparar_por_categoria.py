@@ -11,6 +11,8 @@ categoria, para saber QUE falla y cuanto:
   - ritmo (las notas no arrancan donde deben dentro del compas),
   - adornos (notas de adorno no detectadas o inventadas),
   - 8va (pasajes con 8va leidos una octava abajo).
+  - repeticiones (|: :| y comienzo/fin de casillas 1a/2a, que el reproductor
+    sigue en "Hasta el final").
 
 La validacion de homr (rate_validation_result.py) da un solo porcentaje global,
 que no dice si conviene reentrenar para barras, para adornos o para ritmo.
@@ -55,6 +57,8 @@ class Compas:
     # pentagrama -> conjunto de instantes (en negras) donde arranca alguna nota
     ataques: dict = field(default_factory=dict)
     con_8va: bool = False
+    # Repeticiones y casillas: "|:", ":|", "1." (empieza casilla 1), "]" (fin de casilla)
+    marcas: set = field(default_factory=set)
 
 
 # ----------------------------------------------------------------------
@@ -115,6 +119,7 @@ def leer_compases(ruta):
             c.adornos.update(o.adornos)
             c.ataques.update(o.ataques)
             c.con_8va = c.con_8va or o.con_8va
+            c.marcas |= o.marcas
         combinados.append(c)
     return [c for c in combinados if c.alturas or c.adornos or c.ataques]
 
@@ -132,10 +137,17 @@ def _leer_parte(parte, base_pentagrama=0):
     # pentagrama -> octavas que hay que restar para obtener lo ESCRITO
     octava_activa = {}
     compases = []
+    izq_pendiente = set()
     for m in parte.findall("measure"):
+        izq, der = _marcas(m)
         if not m.findall("note"):
+            # Compas artificial (solo una barra): sus marcas van a los vecinos
+            if compases:
+                compases[-1].marcas |= der
+            izq_pendiente |= izq
             continue
-        c = Compas(numero=m.get("number", "?"))
+        c = Compas(numero=m.get("number", "?"), marcas=izq | der | izq_pendiente)
+        izq_pendiente = set()
         cursor = Fraction(0)
         anterior = Fraction(0)
         for e in m:
@@ -173,6 +185,26 @@ def _leer_parte(parte, base_pentagrama=0):
                 c.ataques.setdefault(pentagrama, set()).add(inicio)
         compases.append(c)
     return compases
+
+
+def _marcas(measure):
+    """(marcas de la barra izquierda, marcas de la derecha) de un compas."""
+    izq, der = set(), set()
+    for b in measure.findall("barline"):
+        lado = der if b.get("location", "right") == "right" else izq
+        r = b.find("repeat")
+        if r is not None:
+            if r.get("direction") == "forward":
+                izq.add("|:")
+            else:
+                der.add(":|")
+        e = b.find("ending")
+        if e is not None:
+            if e.get("type") == "start":
+                lado.add(e.get("number", "1").split(",")[0].strip() + ".")
+            else:
+                lado.add("]")
+    return izq, der
 
 
 def _leer_8va(direction, octava_activa, base_pentagrama):
@@ -279,6 +311,9 @@ def comparar(ruta_ref, ruta_homr):
         "adornos_inventados": 0,
         "compases_8va": 0,
         "compases_8va_no_detectada": 0,
+        "repeticiones_ref": 0,
+        "repeticiones_ok": 0,
+        "repeticiones_inventadas": 0,
         "compases_perfectos": 0,
         "detalle": [],
     }
@@ -328,6 +363,13 @@ def comparar(ruta_ref, ruta_homr):
         if invent:
             problemas.append("adornos inventados: " + _fmt(b.adornos - a.adornos))
 
+        r["repeticiones_ref"] += len(a.marcas)
+        r["repeticiones_ok"] += len(a.marcas & b.marcas)
+        r["repeticiones_inventadas"] += len(b.marcas - a.marcas)
+        if a.marcas != b.marcas:
+            problemas.append("repeticiones: esperaba {} y hay {}".format(
+                " ".join(sorted(a.marcas)) or "-", " ".join(sorted(b.marcas)) or "-"))
+
         if problemas:
             r["detalle"].append({"ref": a.numero, "homr": b.numero, "problemas": problemas})
         else:
@@ -372,6 +414,9 @@ def informe(r, max_detalle=40):
             r["adornos_ref"], r["adornos_inventados"]),
         "  8va no detectada                       : {}/{} compases".format(
             r["compases_8va_no_detectada"], r["compases_8va"]),
+        "  Repeticiones/casillas detectadas       : {}  ({}/{}, inventadas {})".format(
+            _pct(r["repeticiones_ok"], r["repeticiones_ref"]), r["repeticiones_ok"],
+            r["repeticiones_ref"], r["repeticiones_inventadas"]),
         "  Compases perfectos                     : {}  ({}/{})".format(
             _pct(r["compases_perfectos"], r["compases_ref"]), r["compases_perfectos"],
             r["compases_ref"]),
@@ -390,7 +435,8 @@ def _sumar(resultados):
     claves = ["compases_ref", "compases_homr", "emparejados", "barras_faltantes",
               "barras_de_mas", "alturas_f1_suma", "ritmo_ok", "adornos_ref",
               "adornos_detectados", "adornos_inventados", "compases_8va",
-              "compases_8va_no_detectada", "compases_perfectos"]
+              "compases_8va_no_detectada", "repeticiones_ref", "repeticiones_ok",
+              "repeticiones_inventadas", "compases_perfectos"]
     total = {k: sum(r[k] for r in resultados) for k in claves}
     total.update({"referencia": "TODAS", "homr": "TOTAL", "detalle": []})
     return total

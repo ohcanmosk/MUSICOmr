@@ -21,6 +21,7 @@ real de output_coordinates.json muestra otro formato, se ajusta solo ahí.
 
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -333,6 +334,49 @@ def _infer_time_signature_corrections(root):
     return corrections
 
 
+def _marcas_de_barras(measure):
+    """
+    Repeticiones y casillas de un compas, separadas por lado:
+    izquierda = {"repeat_start", "ending_start": [nros]};
+    derecha = {"repeat_end": veces, "ending_stop"}.
+    """
+    izq, der = {}, {}
+    for b in measure.findall("barline"):
+        lado = der if b.get("location", "right") == "right" else izq
+        r = b.find("repeat")
+        if r is not None:
+            if r.get("direction") == "forward":
+                izq["repeat_start"] = True
+            else:
+                try:
+                    lado_veces = int(r.get("times", "2"))
+                except ValueError:
+                    lado_veces = 2
+                der["repeat_end"] = max(2, lado_veces)
+        e = b.find("ending")
+        if e is not None:
+            tipo = e.get("type")
+            if tipo == "start":
+                nros = [int(x) for x in re.findall(r"\d+", e.get("number", "1"))] or [1]
+                izq["ending_start"] = nros
+            elif tipo in ("stop", "discontinue"):
+                der["ending_stop"] = True
+    return izq, der
+
+
+def _asignar_casillas(measure_meta):
+    """Cada compas dentro de una casilla 1a/2a recibe sus numeros ("ending")."""
+    actual = None
+    for meta in measure_meta:
+        marcas = meta.get("marcas", {})
+        if "ending_start" in marcas:
+            actual = marcas["ending_start"]
+        if actual:
+            meta["marcas"]["ending"] = actual
+        if marcas.get("ending_stop"):
+            actual = None
+
+
 def extract_logical_measures(musicxml_path):
     """Devuelve la lista de compases lógicos (notas + tiempos + duración de compás)."""
     tree = ET.parse(musicxml_path)
@@ -350,6 +394,7 @@ def extract_logical_measures(musicxml_path):
     beat_type = None
     system_idx = 0
     region_idx = -1
+    izq_pendiente = {}   # marcas izquierdas de un compas vacio salteado -> al siguiente
 
     for part in root.findall(".//part"):
         for measure in part.findall("measure"):
@@ -365,8 +410,18 @@ def extract_logical_measures(musicxml_path):
             # sin ninguna nota. No existen en la partitura: suenan como un silencio
             # fantasma y, como el compas N del XML se empareja con el compas N de la
             # imagen, corren TODO lo que viene despues un lugar.
+            izq, der = _marcas_de_barras(measure)
             if not measure.findall("note"):
+                # Sus marcas no se pierden (XML de versiones viejas, que dejaban la
+                # casilla o la repeticion en un compas vacio aparte): las de la
+                # derecha van al compas anterior y las de la izquierda al siguiente.
+                if der and measure_meta:
+                    measure_meta[-1].setdefault("marcas", {}).update(der)
+                izq_pendiente.update(izq)
                 continue
+            if izq_pendiente:
+                izq = {**izq_pendiente, **izq}
+                izq_pendiente = {}
 
             m_number = measure.get("number")
             div_tag = measure.find(".//divisions")
@@ -533,8 +588,11 @@ def extract_logical_measures(musicxml_path):
                 "system": system_idx,
                 "len_q": measure_len_q,
                 "note_indices": note_indices,
+                "marcas": {**izq, **der},
             })
             abs_offset += measure_len_q
+
+    _asignar_casillas(measure_meta)
 
     # Fusión global de ligaduras del mismo tono (cruza barras)
     open_starts = {}
@@ -585,13 +643,19 @@ def extract_logical_measures(musicxml_path):
                 detail.update(n["grace_info"])
             notes_detail.append(detail)
         preview = [x["pitch"] for x in notes_detail if x["pitch"] != "rest"]
-        logical_measures.append({
+        lm = {
             "measure_number": meta["number"],
             "system": meta.get("system", 0),
             "measure_duration_quarters": meta["len_q"],
             "notes_preview": preview[:5],
             "notes_detail": notes_detail,
-        })
+        }
+        # Repeticiones (las usa el reproductor para el orden de "Hasta el final")
+        marcas = meta.get("marcas", {})
+        for clave in ("repeat_start", "repeat_end", "ending", "ending_stop"):
+            if marcas.get(clave):
+                lm[clave] = marcas[clave]
+        logical_measures.append(lm)
     return logical_measures
 
 

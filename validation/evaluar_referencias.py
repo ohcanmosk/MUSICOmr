@@ -141,6 +141,7 @@ def tabla_comparativa(por_etiqueta):
         ("barras", lambda r: f"{r['barras_faltantes'] + r['barras_de_mas']:5d}"),
         ("adornos", lambda r: f"{r['adornos_detectados']}/{r['adornos_ref']}"),
         ("8va mal", lambda r: f"{r['compases_8va_no_detectada']}/{r['compases_8va']}"),
+        ("repeticiones", lambda r: f"{r['repeticiones_ok']}/{r['repeticiones_ref']}"),
     ]
     ancho = 6 * len(etiquetas) + 1
     cab = f"{'pieza':24s}" + "".join(

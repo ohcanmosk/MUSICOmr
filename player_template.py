@@ -218,6 +218,7 @@ PLAYER_HTML = r"""<!DOCTYPE html>
            dashboard de rango/notas, linea de diagnostico) se esconde. */
         body.ui-hidden h1,
         body.ui-hidden #btn-loop,
+        body.ui-hidden #btn-rep,
         body.ui-hidden #btn-8va,
         body.ui-hidden #btn-close,
         body.ui-hidden #instrument-row,
@@ -270,6 +271,8 @@ PLAYER_HTML = r"""<!DOCTYPE html>
         <button id="btn-play-end" disabled>⏭️<span class="btn-txt"> Hasta el final</span></button>
         <button id="btn-stop">⏹️<span class="btn-txt"> Parar</span></button>
         <button id="btn-loop" class="toggle-off">🔁 Loop: OFF</button>
+        <button id="btn-rep" class="toggle-off"
+                title="Hasta el final: respetar las repeticiones y las casillas 1a/2a">🔂 Rep: OFF</button>
         <button id="btn-8va" class="toggle-off"
                 title="Varios compases: sube una octava el pentagrama de arriba. Un compas: abre la correccion nota por nota">8va</button>
         <button id="btn-close">✕ Cerrar</button>
@@ -332,6 +335,7 @@ let selPhase = 0;         // 0 = nada, 1 = inicio puesto, 2 = rango completo
 let allMeasures = [];     // {index, data, els:[...]}  (puede haber 2 elementos: caja + celda)
 let loopEnabled = false;
 let lastPlayed = null;    // para re-programar si cambia el BPM
+let posActual = 0;        // posicion (en lastPlayed) del compas que esta sonando
 let playMode = null;      // 'sel' | 'end' : que boton se uso la ultima vez
 let logicalMap = {};      // measure_index -> logical_data
 
@@ -424,10 +428,26 @@ function restaurarSeleccion(s) {
  * final y no en cada toque.
  */
 function reprogramarSiSuena() {
-    if (Tone.Transport.state === 'started' && playMode) {
-        if (playMode === 'end') playToEnd();
-        else playSelection();
+    if (Tone.Transport.state !== 'started' || !playMode) return;
+    const nueva = playMode === 'end' ? listaHastaElFinal() : listaSeleccion();
+    playMeasures(nueva, posicionEquivalente(lastPlayed, posActual, nueva));
+}
+
+/**
+ * Donde cae en "nueva" el compas que suena en "vieja": la misma vez que suena
+ * (1a, 2a...) del mismo compas; si ya no esta, el primero que venga despues.
+ */
+function posicionEquivalente(vieja, pos, nueva) {
+    if (!vieja || !vieja[pos]) return 0;
+    const idx = vieja[pos].index;
+    let vez = 0;
+    for (let k = 0; k <= pos; k++) if (vieja[k].index === idx) vez++;
+    let vistas = 0;
+    for (let k = 0; k < nueva.length; k++) {
+        if (nueva[k].index === idx && ++vistas === vez) return k;
     }
+    const k = nueva.findIndex(m => m.index >= idx);
+    return k < 0 ? 0 : k;
 }
 
 /**
@@ -443,10 +463,7 @@ function cycleMeasureState(idx) {
 
     // Las notas se programan por adelantado, asi que para que el cambio tenga
     // efecto sobre lo que ya esta sonando hay que reprogramar la reproduccion.
-    if (Tone.Transport.state === 'started' && playMode) {
-        if (playMode === 'end') playToEnd();
-        else playSelection();
-    }
+    reprogramarSiSuena();
 }
 
 // ======================================================================
@@ -740,7 +757,7 @@ function setBpm(v) {
     bpmNum.value = v;
     Tone.Transport.bpm.value = v;
     // Si está sonando, re-programamos para que el cambio se aplique al toque.
-    if (lastPlayed && Tone.Transport.state === 'started') playMeasures(lastPlayed);
+    if (lastPlayed && Tone.Transport.state === 'started') playMeasures(lastPlayed, posActual);
 }
 bpmSlider.addEventListener('input', e => setBpm(e.target.value));
 bpmNum.addEventListener('change', e => setBpm(e.target.value));
@@ -1053,14 +1070,23 @@ function onGraceChange() {
         localStorage.setItem('omr_grace_ms', String(graceMs));
     } catch (e) {}
     // Igual que con el BPM: si esta sonando, se re-programa para oir el cambio.
-    if (lastPlayed && Tone.Transport.state === 'started') playMeasures(lastPlayed);
+    if (lastPlayed && Tone.Transport.state === 'started') playMeasures(lastPlayed, posActual);
 }
 graceModeSelect.addEventListener('change', onGraceChange);
 graceLenSelect.addEventListener('change', onGraceChange);
 
-async function playMeasures(list) {
+/**
+ * Toca la lista de compases. "desde" = posicion en la lista donde arrancar: al
+ * cambiar la velocidad (u otra opcion) mientras suena se re-programa todo pero
+ * se retoma desde el compas que estaba sonando, no desde el principio. El loop
+ * sigue abarcando la lista entera.
+ */
+async function playMeasures(list, desde = 0) {
     if (!list.length) return;
     lastPlayed = list;
+    if (desde < 0 || desde >= list.length) desde = 0;
+    posActual = desde;
+    const inicios = [];   // segundo (del Transport) donde empieza cada compas
 
     await Tone.start();
     Tone.Transport.stop();
@@ -1084,8 +1110,10 @@ async function playMeasures(list) {
     list.forEach((measure, mi) => {
         const nd = measure.data.notes_detail || [];
         const timing = timings[mi];
+        inicios[mi] = timeOffset;
 
         Tone.Transport.schedule((time) => {
+            posActual = mi;
             Tone.Draw.schedule(() => {
                 allMeasures.forEach(m => m.els.forEach(e => e.classList.remove('active-play')));
                 measure.els.forEach(e => e.classList.add('active-play'));
@@ -1157,7 +1185,9 @@ async function playMeasures(list) {
         }, timeOffset + 0.05);
     }
 
-    Tone.Transport.start();
+    // Retomar: un poco antes del compas, por si tiene adornos antes del tiempo
+    const offset = desde > 0 ? Math.max(0, inicios[desde] - 0.02) : 0;
+    Tone.Transport.start(undefined, offset);
 }
 
 // playSelection/playToEnd son las mismas acciones de los botones "Selección" y
@@ -1167,26 +1197,122 @@ async function playMeasures(list) {
 //
 // Si no hay ningun compas seleccionado (startIdx === null), reproducen la
 // pieza completa desde el principio en vez de no hacer nada.
+function todosLosCompases() {
+    const first = Math.min(...allMeasures.map(m => m.index));
+    const last = Math.max(...allMeasures.map(m => m.index));
+    return measuresBetween(first, last);
+}
+
+/** Lo seleccionado (o la obra entera si no hay seleccion). */
+function listaSeleccion() {
+    const todo = todosLosCompases();
+    if (!repeticiones) return startIdx === null ? todo : measuresBetween(startIdx, endIdx);
+    if (startIdx === null) return ordenConRepeticiones(todo);
+    const a = todo.findIndex(m => m.index >= startIdx);
+    let b = todo.length - 1;
+    while (b > 0 && todo[b].index > endIdx) b--;
+    return ordenConRepeticiones(todo, a, b);
+}
+
+/** Desde lo seleccionado hasta el final, siguiendo la musica. */
+function listaHastaElFinal() {
+    let lista = todosLosCompases();
+    if (repeticiones) lista = ordenConRepeticiones(lista);
+    if (startIdx !== null) {
+        // Desde la PRIMERA vez que suena el compas elegido
+        const desde = lista.findIndex(m => m.index >= startIdx);
+        lista = lista.slice(Math.max(0, desde));
+    }
+    return lista;
+}
+
 function playSelection() {
     playMode = 'sel';
-    if (startIdx === null) {
-        const first = Math.min(...allMeasures.map(m => m.index));
-        const last = Math.max(...allMeasures.map(m => m.index));
-        playMeasures(measuresBetween(first, last));
-        return;
-    }
-    playMeasures(measuresBetween(startIdx, endIdx));
+    playMeasures(listaSeleccion());
 }
 
 function playToEnd() {
     playMode = 'end';
-    const last = Math.max(...allMeasures.map(m => m.index));
-    if (startIdx === null) {
-        const first = Math.min(...allMeasures.map(m => m.index));
-        playMeasures(measuresBetween(first, last));
-        return;
+    playMeasures(listaHastaElFinal());
+}
+
+// ---------- Repeticiones ----------
+// Siguen las barras de repeticion y las casillas 1a/2a que reconocio homr:
+//  - "Hasta el final": desde la primera vez que suena el compas elegido.
+//  - Una seleccion: repite solo las secciones que estan ENTERAS adentro (desde
+//    el compas al que vuelve el :|). Ej. Para Elisa: M1-M15 repite M1-M9;
+//    M2-M15 no incluye M1, asi que suena todo derecho (M9 y M10 incluidos).
+let repeticiones = true;
+try { repeticiones = localStorage.getItem('repeticiones') !== 'off'; } catch (e) {}
+const btnRep = document.getElementById('btn-rep');
+
+function actualizarBotonRep() {
+    btnRep.innerText = repeticiones ? '🔂 Rep: ON' : '🔂 Rep: OFF';
+    btnRep.classList.toggle('toggle-off', !repeticiones);
+}
+
+btnRep.addEventListener('click', () => {
+    repeticiones = !repeticiones;
+    try { localStorage.setItem('repeticiones', repeticiones ? 'on' : 'off'); } catch (e) {}
+    actualizarBotonRep();
+    reprogramarSiSuena();
+});
+
+/**
+ * Orden real de los compases. Cada compas puede traer (player_data_builder):
+ *   repeat_start (|:)  repeat_end (:|, cuantas veces se toca)
+ *   ending ([1] / [2]: casilla de esa vuelta)  ending_stop (fin de la casilla)
+ * Ej. Para Elisa: M1..M9(1a) M1..M8 M10(2a) M11.. — la casilla 1a se saltea en
+ * la segunda vuelta.
+ */
+function ordenConRepeticiones(lista, a = 0, b = lista.length - 1) {
+    // 1) A donde vuelve cada :| (recorriendo la obra entera, sin saltar)
+    const destino = new Map();
+    let ini = 0;
+    for (let i = 0; i < lista.length; i++) {
+        const d = lista[i].data || {};
+        if (d.repeat_start) ini = i;
+        if (d.repeat_end) { destino.set(i, ini); ini = i + 1; }
+        else if (d.ending_stop) ini = i + 1;
     }
-    playMeasures(measuresBetween(startIdx, last));
+
+    // 2) Recorrido dentro de [a, b]
+    const orden = [];
+    const vecesTocado = new Map();   // indice del :| -> vueltas ya hechas
+    let vuelta = 1;        // vuelta actual de la seccion repetida
+    let derecho = false;   // seccion cortada por la seleccion: todo derecho
+    let volviendo = false; // recien saltamos atras: no reiniciar la vuelta
+    const limite = lista.length * 4;   // por si las marcas vienen incoherentes
+    for (let i = a; i <= b && orden.length < limite;) {
+        const d = lista[i].data || {};
+        if (d.repeat_start && !volviendo) { vuelta = 1; derecho = false; }
+        volviendo = false;
+        if (d.ending && !derecho && !d.ending.includes(vuelta)) { i++; continue; }
+        orden.push(lista[i]);
+        if (d.repeat_end && !derecho) {
+            const hechas = (vecesTocado.get(i) || 0) + 1;
+            const vuelveA = destino.get(i);
+            if (vuelveA < a) {
+                // El comienzo de la seccion quedo afuera de la seleccion
+                derecho = true;
+                i++;
+                continue;
+            }
+            if (hechas < d.repeat_end) {
+                vecesTocado.set(i, hechas);
+                vuelta++;
+                i = vuelveA;
+                volviendo = true;
+                continue;
+            }
+        }
+        if ((d.repeat_end && !derecho) || (d.ending_stop && !d.repeat_end)) {
+            vuelta = 1;        // termino la seccion
+            derecho = false;
+        }
+        i++;
+    }
+    return orden;
 }
 
 btnPlay.addEventListener('click', playSelection);
@@ -1342,6 +1468,7 @@ viewport.addEventListener('dblclick', (e) => {
 loadData().then(scoreData => {
     (scoreData.measures || []).forEach(m => { logicalMap[m.measure_index] = m.logical_data; });
     cargar8va(scoreData.document);
+    actualizarBotonRep();
 
     const total = (scoreData.measures || []).length;
     const placed = renderPages(scoreData);   // dibuja las paginas que tengan imagen
