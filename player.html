@@ -13,19 +13,21 @@
         #sticky {
             position: sticky; top: 0; z-index: 100;
             background: #1e1e1e;
-            padding: 10px 0 8px;
+            padding: 6px 0 6px;
             box-shadow: 0 6px 12px -6px rgba(0,0,0,.9);
         }
-        h1 { text-align: center; color: #FF9800; font-size: 1.05em; margin: 4px 0 10px; }
+        h1 { text-align: center; color: #FF9800; font-size: .95em; margin: 2px 0 6px; }
 
+        /* Todo el panel va compacto: en el telefono ocupaba casi toda la
+           pantalla y no dejaba lugar para ver la partitura. */
         #toolbar {
-            background: #242424; padding: 10px; border-radius: 8px;
-            display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+            background: #242424; padding: 8px; border-radius: 8px;
+            display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
             border-left: 4px solid #FF9800;
         }
         button {
-            background: #FF9800; color: #1a1a1a; border: none; padding: 10px 12px;
-            border-radius: 6px; font-weight: bold; font-size: .85em; cursor: pointer;
+            background: #FF9800; color: #1a1a1a; border: none; padding: 8px 9px;
+            border-radius: 6px; font-weight: bold; font-size: .8em; cursor: pointer;
         }
         button:disabled { opacity: .5; }
         button#btn-stop { background: #f44336; color: #fff; }
@@ -33,37 +35,40 @@
         button.toggle-off { background: #444; color: #bbb; }
 
         #bpm-row {
-            display: flex; align-items: center; gap: 10px;
-            margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
+            display: flex; align-items: center; gap: 8px;
+            margin-top: 6px; padding: 5px 8px; background: #242424; border-radius: 8px;
         }
         #bpm-row label { font-weight: bold; font-size: .85em; color: #ccc; }
         input[type=range] { flex: 1; accent-color: #FF9800; min-width: 80px; }
         #bpm-num {
-            width: 68px; background: #1a1a1a; color: #FF9800; border: 2px solid #FF9800;
-            border-radius: 6px; padding: 6px; font-size: 1em; font-weight: bold;
+            width: 56px; background: #1a1a1a; color: #FF9800; border: 2px solid #FF9800;
+            border-radius: 6px; padding: 4px; font-size: .9em; font-weight: bold;
             text-align: center;
         }
 
-        #instrument-row {
-            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-            margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
+        /* Instrumento y Adornos: UNA sola linea cada una. Los selectores se
+           reparten el ancho que queda (min-width:0 deja que se achiquen en vez
+           de saltar a otra linea). */
+        #instrument-row, #grace-row {
+            display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+            margin-top: 6px; padding: 5px 8px; background: #242424; border-radius: 8px;
         }
         #instrument-row label, #grace-row label {
-            font-weight: bold; font-size: .85em; color: #ccc; }
-        #grace-row {
-            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-            margin-top: 8px; padding: 8px 10px; background: #242424; border-radius: 8px;
-        }
+            font-weight: bold; font-size: .78em; color: #ccc; flex: 0 0 auto; }
         #grace-row select:disabled { opacity: .45; }
         #instrument-select, #grace-row select {
             background: #1a1a1a; color: #FF9800; border: 2px solid #FF9800;
-            border-radius: 6px; padding: 6px 8px; font-size: .9em; font-weight: bold;
+            border-radius: 6px; padding: 3px 4px; font-size: .78em; font-weight: bold;
+            flex: 1 1 0; min-width: 0;
         }
+        #instrument-status { flex: 0 1 auto; min-width: 0; }
 
-        #dashboard { display: flex; gap: 18px; padding: 8px 2px 0; flex-wrap: wrap; }
-        .lbl { color: #888; font-size: .68em; text-transform: uppercase; }
-        .val { font-size: .95em; font-weight: bold; }
-        .hint { color: #999; font-size: .68em; font-style: italic; }
+        /* Rango / notas / ayuda: chicos, para que no le roben pantalla a la
+           partitura. */
+        #dashboard { display: flex; gap: 12px; padding: 4px 2px 0; flex-wrap: wrap; }
+        .lbl { color: #888; font-size: .55em; text-transform: uppercase; }
+        .val { font-size: .78em; font-weight: bold; }
+        .hint { color: #999; font-size: .55em; font-style: italic; }
 
         /* ---------- Partitura ---------- */
         /* El viewport recorta; el contenido se escala con transform. Asi el zoom
@@ -167,6 +172,28 @@
         .measure-box.ottava { border-top: 3px dashed #8e24aa; }
         .m-cell.ottava { border-top: 3px dashed #ba68c8; }
         button#btn-8va.toggle-on { background: #8e24aa; color: #fff; }
+        /* Compas con alguna nota corregida a mano (no el compas entero). */
+        .measure-box.ottava-parcial { border-top: 3px dotted #ba68c8; }
+        .m-cell.ottava-parcial { border-top: 3px dotted #ba68c8; }
+
+        /* Fila de correccion 8va nota por nota: una sola linea con scroll
+           horizontal. Solo aparece con UN compas seleccionado y el boton 8va
+           apretado. */
+        #octava-row {
+            display: none; align-items: center; gap: 5px; flex-wrap: nowrap;
+            overflow-x: auto; margin-top: 6px; padding: 5px 8px;
+            background: #242424; border-radius: 8px; border-left: 4px solid #8e24aa;
+        }
+        #octava-row.visible { display: flex; }
+        #octava-row label {
+            font-weight: bold; font-size: .78em; color: #ccc; flex: 0 0 auto; }
+        button.oct-chip {
+            flex: 0 0 auto; padding: 5px 7px; font-size: .75em;
+            background: #444; color: #ddd;
+        }
+        button.oct-chip.up { background: #8e24aa; color: #fff; }
+        button.oct-chip.down { background: #1565c0; color: #fff; }
+        button.oct-chip.todo { border: 1px solid #ba68c8; }
 
         #fallback-note { color:#aaa; font-size:.78em; font-style:italic; margin: 10px 0 0; }
 
@@ -188,6 +215,7 @@
         body.ui-hidden #btn-close,
         body.ui-hidden #instrument-row,
         body.ui-hidden #grace-row,
+        body.ui-hidden #octava-row,
         body.ui-hidden #dashboard,
         body.ui-hidden #diag-line,
         body.ui-hidden #fallback-note { display: none; }
@@ -236,7 +264,7 @@
         <button id="btn-stop">⏹️<span class="btn-txt"> Parar</span></button>
         <button id="btn-loop" class="toggle-off">🔁 Loop: OFF</button>
         <button id="btn-8va" class="toggle-off"
-                title="Sube una octava el pentagrama de arriba en los compases seleccionados">8va</button>
+                title="Varios compases: sube una octava el pentagrama de arriba. Un compas: abre la correccion nota por nota">8va</button>
         <button id="btn-close">✕ Cerrar</button>
     </div>
 
@@ -259,6 +287,12 @@
                 title="Donde suenan las notas de adorno (las notas chiquitas)"></select>
         <select id="grace-len"
                 title="Que tan largos suenan los adornos cortos"></select>
+    </div>
+
+    <div id="octava-row">
+        <label id="oct-label">8va</label>
+        <button class="oct-chip todo" id="oct-todo">Todo</button>
+        <span id="oct-notas" style="display:flex; gap:5px;"></span>
     </div>
 
     <div id="dashboard">
@@ -311,6 +345,13 @@ const ESTADOS = ['muted', 'skipped'];   // orden del ciclo al doble tocar
 // correccion de la partitura, no una preferencia del momento.
 const ottava = new Set();
 let ottavaKey = null;     // clave de localStorage para este documento
+// Correcciones nota por nota: "compas|columna" -> +1 (sube) / -1 (baja) / 0.
+// Mandan sobre la marca del compas entero. Sirven para los dos errores del
+// 8va automatico: que termine antes o despues de lo que dice la partitura
+// (el fin del 8va a veces es una estimacion, ver music_xml_generator.py).
+const octNota = new Map();
+let octNotaKey = null;
+let editorOctava = false; // fila de correccion nota por nota abierta
 
 // Toque a la espera de confirmarse como simple o doble (ver register).
 let dobleToque = null;    // {idx, snap, timer}
@@ -332,6 +373,7 @@ function register(index, data, el) {
     m.els.push(el);
     // Las cajas se crean cuando carga la imagen (despues de leer el 8va guardado).
     if (ottava.has(index)) el.classList.add('ottava');
+    else if (tieneCorreccion(index)) el.classList.add('ottava-parcial');
 
     // Un toque = seleccionar; dos toques sobre el MISMO compas = cambiar su
     // estado.
@@ -506,10 +548,12 @@ function updateVisuals() {
             c.toggle('muted', estado === 'muted');
             c.toggle('skipped', estado === 'skipped');
             c.toggle('ottava', ottava.has(m.index));
+            c.toggle('ottava-parcial', !ottava.has(m.index) && tieneCorreccion(m.index));
             c.remove('active-play');
         });
     });
     actualizarBoton8va();
+    dibujarEditorOctava();
     if (startIdx === null) return;
     document.getElementById('ui-range').innerText =
         (startIdx === endIdx) ? ('M' + startIdx) : ('M' + startIdx + ' → M' + endIdx);
@@ -705,6 +749,7 @@ btnLoop.addEventListener('click', () => {
 
 // --- 8va ---
 const btn8va = document.getElementById('btn-8va');
+const octavaRow = document.getElementById('octava-row');
 
 /** true si TODOS los compases seleccionados tienen 8va. */
 function seleccionEn8va() {
@@ -713,42 +758,178 @@ function seleccionEn8va() {
     return true;
 }
 
+function unSoloCompas() { return startIdx !== null && startIdx === endIdx; }
+
 function actualizarBoton8va() {
-    const on = seleccionEn8va();
+    const on = editorOctava || seleccionEn8va();
     btn8va.classList.toggle('toggle-on', on);
     btn8va.classList.toggle('toggle-off', !on);
 }
 
 function guardar8va() {
     if (!ottavaKey) return;
-    try { localStorage.setItem(ottavaKey, JSON.stringify([...ottava])); } catch (e) {}
+    try {
+        localStorage.setItem(ottavaKey, JSON.stringify([...ottava]));
+        localStorage.setItem(octNotaKey, JSON.stringify([...octNota]));
+    } catch (e) {}
 }
 
 function cargar8va(doc) {
     ottavaKey = 'ottava:' + (doc || '');
+    octNotaKey = 'ottava-notas:' + (doc || '');
     try {
         const v = JSON.parse(localStorage.getItem(ottavaKey) || '[]');
         v.forEach(i => ottava.add(i));
+        const w = JSON.parse(localStorage.getItem(octNotaKey) || '[]');
+        w.forEach(([k, d]) => octNota.set(k, d));
     } catch (e) {}
 }
 
-// Si toda la seleccion ya tiene 8va se la quita; si no, se la pone a toda.
+// Varios compases: si toda la seleccion ya tiene 8va se la quita; si no, se la
+// pone a toda. Un solo compas: abre/cierra la correccion nota por nota.
 btn8va.addEventListener('click', () => {
     if (startIdx === null) { note('Selecciona primero los compases que van con 8va.'); return; }
+    if (unSoloCompas()) {
+        editorOctava = !editorOctava;
+        updateVisuals();
+        return;
+    }
+    editorOctava = false;
     const quitar = seleccionEn8va();
     for (let i = startIdx; i <= endIdx; i++) {
         if (quitar) ottava.delete(i); else ottava.add(i);
+        borrarCorrecciones(i);
     }
     guardar8va();
     updateVisuals();
     reprogramarSiSuena();
 });
 
-/** "Bb5" -> "Bb6". Solo el pentagrama de arriba (staff "1") se transporta. */
-function conOctava(pitch, n, idx) {
-    if (!ottava.has(idx) || (n.staff && n.staff !== '1')) return pitch;
-    return pitch.replace(/(-?\d+)$/, d => String(parseInt(d, 10) + 1));
+// ---------- Columnas del pentagrama de arriba ----------
+// Una "columna" = las notas que suenan juntas (un acorde) o un adorno. Su clave
+// no depende del orden en el archivo, asi una correccion guardada sigue
+// apuntando a la misma nota mientras no se reprocese la partitura.
+function claveColumna(n) {
+    if (n.grace_group !== undefined)
+        return 'g' + n.grace_group + '.' + n.grace_pos;
+    return 't' + Number(n.time_quarters).toFixed(3);
 }
+
+function columnasArriba(m) {
+    if (m._cols) return m._cols;
+    const porClave = new Map();
+    (m.data.notes_detail || []).forEach(n => {
+        if (n.pitch === 'rest' || (n.staff && n.staff !== '1')) return;
+        const k = claveColumna(n);
+        if (!porClave.has(k)) porClave.set(k, { clave: k, notas: [], t: n.time_quarters,
+            adorno: n.grace_group !== undefined, pos: n.grace_pos || 0 });
+        porClave.get(k).notas.push(n);
+    });
+    // En orden de tiempo; los adornos antes de su nota principal (el mas
+    // lejano primero).
+    const lista = [...porClave.values()].sort((a, b) =>
+        (a.t - b.t) || ((b.adorno ? 1 : 0) - (a.adorno ? 1 : 0)) || (b.pos - a.pos));
+    m._cols = lista;
+    return lista;
+}
+
+function tieneCorreccion(idx) {
+    const pre = idx + '|';
+    for (const k of octNota.keys()) if (k.startsWith(pre)) return true;
+    return false;
+}
+
+function borrarCorrecciones(idx) {
+    const pre = idx + '|';
+    for (const k of [...octNota.keys()]) if (k.startsWith(pre)) octNota.delete(k);
+}
+
+/** Octavas a sumar a una nota: la correccion de su columna o la del compas. */
+function desplazamiento(n, idx) {
+    if (n.staff && n.staff !== '1') return 0;
+    const k = idx + '|' + claveColumna(n);
+    if (octNota.has(k)) return octNota.get(k);
+    return ottava.has(idx) ? 1 : 0;
+}
+
+function transportar(pitch, oct) {
+    if (!oct) return pitch;
+    return pitch.replace(/(-?\d+)$/, d => String(parseInt(d, 10) + oct));
+}
+
+/** "Bb5" -> "Bb6" segun la marca 8va (compas entero o nota por nota). */
+function conOctava(pitch, n, idx) {
+    return transportar(pitch, desplazamiento(n, idx));
+}
+
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function midiDe(p) {
+    const r = /^([A-G])(#|b)?(-?\d+)$/.exec(p);
+    if (!r) return 0;
+    return SEMI[r[1]] + (r[2] === '#' ? 1 : r[2] === 'b' ? -1 : 0) + 12 * (parseInt(r[3], 10) + 1);
+}
+function bonito(p) { return p.replace(/^([A-G])b/, '$1♭').replace('#', '♯'); }
+
+// ---------- Fila de correccion nota por nota ----------
+// Cada boton es una columna y muestra como SUENA. Tocarlo cicla:
+// normal -> 8va arriba (violeta) -> 8va abajo (azul) -> normal, y la toca para
+// escuchar el cambio.
+function dibujarEditorOctava() {
+    if (editorOctava && !unSoloCompas()) editorOctava = false;
+    octavaRow.classList.toggle('visible', editorOctava);
+    actualizarBoton8va();
+    if (!editorOctava) return;
+
+    const idx = startIdx;
+    const m = allMeasures.find(x => x.index === idx);
+    document.getElementById('oct-label').innerText = '8va M' + idx;
+    const todo = document.getElementById('oct-todo');
+    todo.classList.toggle('up', ottava.has(idx) && !tieneCorreccion(idx));
+
+    const cont = document.getElementById('oct-notas');
+    cont.innerHTML = '';
+    const cols = m ? columnasArriba(m) : [];
+    if (!cols.length) { cont.innerText = '(sin notas arriba)'; return; }
+    cols.forEach(col => {
+        const off = desplazamiento(col.notas[0], idx);
+        const alto = col.notas.reduce((a, n) => midiDe(n.pitch) > midiDe(a.pitch) ? n : a);
+        const b = document.createElement('button');
+        b.className = 'oct-chip' + (off > 0 ? ' up' : off < 0 ? ' down' : '');
+        b.innerText = (col.adorno ? '♪' : '') + bonito(transportar(alto.pitch, off)) +
+            (col.notas.length > 1 ? '+' + (col.notas.length - 1) : '') +
+            (off > 0 ? ' ↑' : off < 0 ? ' ↓' : '');
+        b.addEventListener('click', () => cambiarColumna(idx, col));
+        cont.appendChild(b);
+    });
+}
+
+async function cambiarColumna(idx, col) {
+    const actual = desplazamiento(col.notas[0], idx);
+    const nuevo = actual === 0 ? 1 : actual === 1 ? -1 : 0;
+    const k = idx + '|' + col.clave;
+    if (nuevo === (ottava.has(idx) ? 1 : 0)) octNota.delete(k); else octNota.set(k, nuevo);
+    guardar8va();
+    updateVisuals();
+    reprogramarSiSuena();
+    // Se escucha como queda (si el instrumento ya esta cargado).
+    try {
+        await Tone.start();
+        if (synth && Tone.Transport.state !== 'started')
+            synth.triggerAttackRelease(col.notas.map(n => transportar(n.pitch, nuevo)), 0.4);
+    } catch (e) {}
+}
+
+// "Todo": el compas entero con 8va (o sin), borrando las correcciones por nota.
+document.getElementById('oct-todo').addEventListener('click', () => {
+    if (!unSoloCompas()) return;
+    const idx = startIdx;
+    const poner = !(ottava.has(idx) && !tieneCorreccion(idx));
+    borrarCorrecciones(idx);
+    if (poner) ottava.add(idx); else ottava.delete(idx);
+    guardar8va();
+    updateVisuals();
+    reprogramarSiSuena();
+});
 
 function measuresBetween(a, b) {
     return allMeasures
@@ -1165,7 +1346,7 @@ loadData().then(scoreData => {
     if (d) {
         const el = document.createElement('div');
         el.id = 'diag-line';
-        el.style.cssText = 'color:#777;font-size:.68em;margin:6px 0;';
+        el.style.cssText = 'color:#777;font-size:.52em;margin:3px 0 0;';
         el.innerText = 'imagen: ' + d.detectados + ' · musicxml: ' + d.en_xml
                      + ' · sistemas: ' + (d.sistemas || '?')
                      + (d.huerfanos ? ' · huerfanos: ' + d.huerfanos : '')

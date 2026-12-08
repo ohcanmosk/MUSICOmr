@@ -213,6 +213,22 @@ def find_raw_staffs_by_connecting_line_fragments(
     return staffs
 
 
+def _are_pieces_of_the_same_staff(a: RawStaff, b: RawStaff) -> bool:
+    """
+    True if a and b are side by side at the same height (barely overlapping in x),
+    i.e. two pieces of one staff that could not be connected, not the same staff
+    found twice.
+    """
+    if len(a.lines) != len(b.lines):
+        return False
+    overlap_x = min(a.max_x, b.max_x) - max(a.min_x, b.min_x)
+    narrower = min(a.max_x - a.min_x, b.max_x - b.min_x)
+    if narrower <= 0 or overlap_x > 0.2 * narrower:
+        return False
+    height = max(a.max_y - a.min_y, b.max_y - b.min_y)
+    return abs(a.center[1] - b.center[1]) < 0.25 * height
+
+
 def remove_duplicate_staffs(staffs: list[RawStaff]) -> list[RawStaff]:
     """
     Sometimes we find the same staff twice, but fail to connect them.
@@ -223,6 +239,13 @@ def remove_duplicate_staffs(staffs: list[RawStaff]) -> list[RawStaff]:
         overlapping = [other for other in result if staff.is_overlapping(other)]
         if len(overlapping) == 0:
             result.append(staff)
+            continue
+        if len(overlapping) == 1 and _are_pieces_of_the_same_staff(staff, overlapping[0]):
+            # Two halves of one staff, e.g. split by a clef change in the middle of
+            # the staff: keeping only one of them cut off the other half of the system
+            merged = overlapping[0].merge(staff)
+            result = [s for s in result if s != overlapping[0]]
+            result.append(merged)
             continue
         staff_duplicates = 2
         if len(overlapping) >= staff_duplicates:

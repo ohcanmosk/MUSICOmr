@@ -93,6 +93,9 @@ class ConversionState:
         # las que suenan, que es lo que reproduce el player.
         self.clef_octaves: dict[int, int] = {}
         self.shift_octaves: dict[int, int] = {}
+        # Ultimas alturas QUE SUENAN de la melodia (nota mas aguda de cada
+        # acorde) por pentagrama; las usa _fin_de_8va_implicito.
+        self.melodia: dict[int, list[int]] = {}
 
     def octaves_for(self, staff: int) -> int:
         return self.clef_octaves.get(staff, 0) + self.shift_octaves.get(staff, 0)
@@ -843,11 +846,69 @@ def build_multi_measure_rest(
     attributes.add_child(style)
 
 
+_PASOS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def _midi_escrito(symbol: EncodedSymbol) -> int | None:
+    """Altura ESCRITA de una nota como numero MIDI, o None si no es una nota."""
+    pitch = symbol.pitch
+    if not symbol.rhythm.startswith("note") or "G" in symbol.rhythm:
+        return None
+    if pitch in (empty, nonote) or len(pitch) < 2 or pitch[0] not in _PASOS:  # noqa: PLR2004
+        return None
+    try:
+        octava = int(pitch[1:])
+    except ValueError:
+        return None
+    return (octava + 1) * 12 + _PASOS[pitch[0]] + LIFT_TO_ALTER.get(symbol.lift, 0)
+
+
+def _fin_de_8va_implicito(melodia: int, staff: int, state: ConversionState) -> bool:
+    """
+    True si una linea de 8va/8vb TERMINO justo antes de esta nota aunque el
+    modelo no lo haya marcado.
+
+    Al terminar una linea de 8va, las notas siguientes se ESCRIBEN una octava
+    mas arriba para que la melodia que suena siga continua. Si el modelo no
+    emite octaveShiftStop en ese punto (caso real: Para Elisa, Mutopia, la
+    escala cromatica Sib-La-Sol#-Sol | Fa#-Fa-Mi...), el 8va se seguiria
+    aplicando y esas notas sonarian una octava de mas.
+
+    Se corta solo en el caso claro: la melodia venia por grados conjuntos
+    (pasos de hasta 2 semitonos) y la nota nueva, con el 8va, saltaria casi
+    una octava, mientras que sin el 8va sigue por grado conjunto. Un salto de
+    octava real en medio de una linea por grados es muy raro; uno que salta
+    despues de un arpegio o de otro salto no entra en esta regla.
+    """
+    octavas = state.shift_octaves.get(staff, 0)
+    historia = state.melodia.get(staff, [])
+    if octavas == 0 or len(historia) < 2:  # noqa: PLR2004
+        return False
+    anterior = historia[-1]
+    venia_por_grados = abs(historia[-1] - historia[-2]) <= 2  # noqa: PLR2004
+    clave = 12 * state.clef_octaves.get(staff, 0)
+    con_8va = melodia + clave + 12 * octavas
+    sin_8va = melodia + clave
+    return venia_por_grados and abs(con_8va - anterior) >= 9 and abs(sin_8va - anterior) <= 2  # noqa: PLR2004
+
+
 def build_note_chord(
     note_chord: SymbolChord, state: ConversionState, chord_duration: Fraction
 ) -> list[mxl.XMLElement]:
     by_duration = _group_notes(note_chord.symbols)
     result: list[mxl.XMLElement] = []
+
+    # Melodia de este acorde: su nota mas aguda (escrita)
+    escritas = [m for m in (_midi_escrito(x) for x in note_chord.symbols) if m is not None]
+    staff_acorde = get_staff(note_chord.symbols[0]) if note_chord.symbols else 1
+    melodia = max(escritas) if escritas else None
+    if melodia is not None and _fin_de_8va_implicito(melodia, staff_acorde, state):
+        result.append(_octave_shift_direction(staff_acorde, "stop"))
+        state.shift_octaves[staff_acorde] = 0
+    if melodia is not None:
+        suena = melodia + 12 * state.octaves_for(staff_acorde)
+        state.melodia[staff_acorde] = (state.melodia.get(staff_acorde, []) + [suena])[-2:]
+
     final_duration = Fraction(0)
     sorted_durations = sorted(by_duration)
     for i, group_duration in enumerate(sorted_durations):
